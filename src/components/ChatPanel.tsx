@@ -132,12 +132,17 @@ export function ChatPanel({ user, request }: { user: User; request: ChatRequest 
   );
 
   const answer = useCallback(
-    async (kind: "confirm" | "decline") => {
+    async (kind: "confirm" | "decline" | "choose", offer?: Offer) => {
       if (busyRef.current) return;
       busyRef.current = true;
-      setBusy(kind === "confirm" ? "Checking that the slot is still free…" : "Leaving everything as it is…");
+      setBusy(kind === "confirm" ? "Checking that the slot is still free…" : kind === "choose" ? `Checking ${offer?.fullLabel ?? "that time"}…` : "Leaving everything as it is…");
       try {
-        const r = kind === "confirm" ? await api.confirm() : await api.decline();
+        const r =
+          kind === "confirm"
+            ? await api.confirm(pending?.id)
+            : kind === "decline"
+              ? await api.decline(pending?.id)
+              : await api.choose(offer!.startAt);
         applyResult(null, r, kind === "confirm");
       } catch (e) {
         failure(e);
@@ -147,7 +152,7 @@ export function ChatPanel({ user, request }: { user: User; request: ChatRequest 
         setBusy(null);
       }
     },
-    [applyResult, failure, loadChat],
+    [applyResult, failure, loadChat, pending],
   );
 
   // requests coming from the "My appointments" buttons
@@ -235,6 +240,7 @@ export function ChatPanel({ user, request }: { user: User; request: ChatRequest 
             appointments={appointments}
             busy={!!busy}
             onSend={(t) => void send(t)}
+            onChoose={(o) => void answer("choose", o)}
             onConfirm={() => void answer("confirm")}
             onDecline={() => void answer("decline")}
           />
@@ -283,6 +289,7 @@ function Bubble({
   appointments,
   busy,
   onSend,
+  onChoose,
   onConfirm,
   onDecline,
 }: {
@@ -293,6 +300,7 @@ function Bubble({
   appointments: Appointment[];
   busy: boolean;
   onSend: (t: string) => void;
+  onChoose: (o: Offer) => void;
   onConfirm: () => void;
   onDecline: () => void;
 }) {
@@ -311,7 +319,7 @@ function Bubble({
         {isLast && offers.length > 0 && (
           <div className="slot-grid">
             {offers.map((o) => (
-              <button key={o.startAt + o.doctorId} className="slot-btn" disabled={busy} onClick={() => onSend(`${o.fullLabel} is fine`)}>
+              <button key={o.startAt + o.doctorId} className="slot-btn" disabled={busy} title={o.fullLabel} onClick={() => onChoose(o)}>
                 <span>{o.shortLabel.replace(/\s\d{1,2}:\d{2}$/, "")}</span>
                 <strong>{o.timeLabel}</strong>
               </button>

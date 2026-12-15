@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { Bell, CalendarCheck, CalendarX, Clock, History, Loader2 } from "lucide-react";
+import { Bell, CalendarCheck, CalendarX, History, Loader2 } from "lucide-react";
 import { useClinic } from "../lib/clinic";
 import { fmtLong, fmtWhen, isoDate } from "../lib/dates";
 import { useFeed } from "../lib/feed";
 import type { Appointment, HistoryEntry, User } from "../types";
 import { DaySchedule } from "./DaySchedule";
+import { DoctorAvailability } from "./DoctorAvailability";
 import { describeChange } from "./ReceptionView";
 import { Card, Empty } from "./ui";
 
@@ -34,9 +35,12 @@ export function DoctorView({ user }: { user: User }) {
         </div>
       )}
       <div className="reception-grid">
-        <Card title="Day schedule" icon={<CalendarCheck size={18} />}>
-          <DaySchedule date={date} onDateChange={setDate} appointments={appointments} doctorIds={doc ? [doc.id] : undefined} />
-        </Card>
+        <div className="reception-side">
+          <Card title="Day schedule" icon={<CalendarCheck size={18} />}>
+            <DaySchedule date={date} onDateChange={setDate} appointments={appointments} doctorIds={doc ? [doc.id] : undefined} />
+          </Card>
+          <DoctorAvailability />
+        </div>
         <div className="reception-side">
           <Card title="Upcoming appointments" icon={<CalendarCheck size={18} />}>
             {loading ? (
@@ -76,21 +80,6 @@ export function DoctorView({ user }: { user: User }) {
               </ul>
             )}
           </Card>
-          {doc && (
-            <Card title="My working hours" icon={<Clock size={18} />}>
-              <ul className="hours-list">
-                {doc.schedule.map((s) => (
-                  <li key={s.dayOfWeek}>
-                    <strong>{s.day}</strong>
-                    <span>
-                      {s.start}–{s.end}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <p className="fineprint">Last bookable slot starts at {doc.lastSlot}. Hours are managed by the clinic.</p>
-            </Card>
-          )}
         </div>
       </div>
     </div>

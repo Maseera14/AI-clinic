@@ -58,6 +58,25 @@ export default function App() {
     setUser(null);
   }, []);
 
+  const userLogout = useCallback(() => {
+    void api.logout().catch(() => undefined);
+    logout();
+  }, [logout]);
+
+  // doctors can change their hours at any time, so the clinic info is re-read from the API now and then
+  const reloadClinic = useCallback(async () => {
+    try {
+      setClinic(await api.clinic());
+    } catch {
+      /* keep showing the last known clinic info */
+    }
+  }, []);
+  useEffect(() => {
+    if (!user) return;
+    const t = window.setInterval(() => void reloadClinic(), 20000);
+    return () => window.clearInterval(t);
+  }, [user, reloadClinic]);
+
   useEffect(() => {
     setUnauthorizedHandler(logout);
     return () => setUnauthorizedHandler(null);
@@ -111,13 +130,13 @@ export default function App() {
   }
 
   return (
-    <ClinicProvider clinic={clinic}>
+    <ClinicProvider clinic={clinic} reload={reloadClinic}>
       {!user ? (
         <Login onLogin={setUser} />
       ) : (
         <FeedProvider key={user.id} user={user}>
           <div className={`app role-${user.role.toLowerCase()}`}>
-            <Header user={user} onLogout={logout} />
+            <Header user={user} onLogout={userLogout} />
             <main className="main">
               {user.role === "PATIENT" && <PatientView user={user} />}
               {user.role === "RECEPTION" && <ReceptionView />}

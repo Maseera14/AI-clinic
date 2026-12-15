@@ -8,19 +8,22 @@ interface ClinicCtx {
   clinic: Clinic;
   colorOf: (doctorId: string) => string;
   doctorByName: (name: string) => ClinicDoctor | undefined;
+  /** re-reads the clinic info (hours change when a doctor edits their week) */
+  reload: () => Promise<void>;
 }
 
 const Ctx = createContext<ClinicCtx | null>(null);
 
-export function ClinicProvider({ clinic, children }: { clinic: Clinic; children: ReactNode }) {
+export function ClinicProvider({ clinic, reload, children }: { clinic: Clinic; reload: () => Promise<void>; children: ReactNode }) {
   const value = useMemo<ClinicCtx>(() => {
     const order = [...clinic.doctors].sort((a, b) => a.name.localeCompare(b.name));
     return {
       clinic,
       colorOf: (id) => PALETTE[Math.max(0, order.findIndex((d) => d.id === id)) % PALETTE.length],
       doctorByName: (name) => clinic.doctors.find((d) => d.name === name),
+      reload,
     };
-  }, [clinic]);
+  }, [clinic, reload]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

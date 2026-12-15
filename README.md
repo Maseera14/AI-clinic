@@ -32,7 +32,10 @@ The frontend is a pure API client: it reads the base URL from `VITE_API_URL` and
   - Doctors and reception see when a patient books, moves or cancels. Staff also get a short on-screen alert.
 - **Reception:** all appointments (list, day schedule per doctor, history), filters by doctor / date / status /
   patient, a change history for every appointment, a recent-changes feed and the **Reset demo data** button.
-- **Doctors:** day schedule, upcoming appointments, recent patient changes and their working hours.
+  - **Add walk-in:** enter name and phone, pick a doctor and one of the free times the server offers, and the visit
+    is booked at once (marked Walk-in, phone shown). If the time was just taken, the server's nearest free times are offered.
+- **Doctors:** day schedule, upcoming appointments, recent patient changes, a **weekly hours editor** (working days and
+  start/end times; visits already booked outside the new hours stay booked) and buttons to **close or reopen** a single free time.
 - Screens refresh from the API every few seconds and when the tab regains focus.
 
 ## Setup and run
@@ -78,8 +81,4 @@ server and restores exactly the three seeded bookings.
 - The Railway service can take a few seconds to wake up after being idle. The app shows a "waking up" screen and
   retries automatically.
 - Login can take a few seconds because the server checks the password carefully.
-- Doctor availability editing, days off, new-patient registration, walk-ins and reception-side moving or
-  cancelling are not offered because the API has no endpoints for them. Patients move and cancel through the chat.
-- The first version of this project kept everything in the browser and had those features. It is in git history
-  (commit `8108279`) and can be brought back if the API gains the endpoints.
 - Notifications are derived from API data, not pushed, so they arrive on the next refresh (a few seconds).

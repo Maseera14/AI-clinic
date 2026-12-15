@@ -14,6 +14,7 @@ import {
   RotateCcw,
   Search,
   Table2,
+  UserPlus,
   Users,
 } from "lucide-react";
 import { api } from "../lib/api";
@@ -22,6 +23,7 @@ import { fmtIsoShort, fmtShort, fmtWhen, isoDate } from "../lib/dates";
 import { useFeed } from "../lib/feed";
 import type { Appointment, HistoryEntry } from "../types";
 import { DaySchedule } from "./DaySchedule";
+import { WalkInModal } from "./WalkInModal";
 import { Card, DoctorDot, Empty, StatusBadge } from "./ui";
 
 /** One line describing a history entry, e.g. "Rescheduled from Thu 17 Dec, 11:00 to Fri 18 Dec, 11:00 · Rescheduled by patient". */
@@ -47,6 +49,7 @@ export function ReceptionView() {
   const [dayDate, setDayDate] = useState(clinic.clinicDate);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [walkInOpen, setWalkInOpen] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [resetMsg, setResetMsg] = useState("");
   const [resetErr, setResetErr] = useState("");
@@ -95,7 +98,7 @@ export function ReceptionView() {
       setAppointments(r.appointments);
       setConfirmReset(false);
       setExpanded(null);
-      setResetMsg(r.message || "Demo data reset.");
+      setResetMsg(`${r.message || "Demo data reset."} All appointments and chats were deleted and the original bookings restored.`);
       window.setTimeout(() => setResetMsg(""), 4000);
     } catch (e) {
       setResetErr(e instanceof Error ? e.message : "Could not reset the demo data.");
@@ -112,15 +115,33 @@ export function ReceptionView() {
           <h1>Reception dashboard</h1>
           <p className="muted">Every appointment and every change, updated live.</p>
         </div>
-        <button className="btn btn-danger" onClick={() => setConfirmReset(true)}>
-          <RefreshCcw size={16} /> Reset demo data
-        </button>
+        <div className="head-actions">
+          <button className="btn btn-light" onClick={() => setWalkInOpen(true)}>
+            <UserPlus size={16} /> Add walk-in
+          </button>
+          <button className="btn btn-danger" onClick={() => setConfirmReset(true)}>
+            <RefreshCcw size={16} /> Reset demo data
+          </button>
+        </div>
       </div>
 
       {resetMsg && (
         <div className="alert alert-success" role="status">
-          <CheckCircle2 size={16} /> {resetMsg} All appointments and chats were deleted and the original bookings restored.
+          <CheckCircle2 size={16} /> {resetMsg}
         </div>
+      )}
+      {walkInOpen && (
+        <WalkInModal
+          onClose={() => setWalkInOpen(false)}
+          onDone={(r) => {
+            setAppointments(r.appointments);
+            setWalkInOpen(false);
+            setView("table");
+            setExpanded(null);
+            setResetMsg(r.message);
+            window.setTimeout(() => setResetMsg(""), 6000);
+          }}
+        />
       )}
       {error && (
         <div className="alert alert-error" role="alert">
@@ -234,6 +255,8 @@ export function ReceptionView() {
                             <tr className={`${a.status === "CANCELLED" ? "row-cancelled" : ""} ${moved ? "row-changed" : ""}`}>
                               <td>
                                 <strong>{a.patientLabel}</strong>
+                                {a.walkIn && <span className="walkin-tag">Walk-in</span>}
+                                {a.phone && <div className="muted small">{a.phone}</div>}
                                 {a.reason && <div className="muted small">{a.reason}</div>}
                               </td>
                               <td>

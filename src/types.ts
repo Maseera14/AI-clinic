@@ -28,6 +28,8 @@ export interface Appointment {
   patientId: string;
   patientName: string;
   patientLabel: string;
+  phone: string | null;
+  walkIn: boolean;
   doctorId: string;
   doctorName: string;
   speciality: string;
@@ -111,4 +113,39 @@ export interface ChatResult {
   offers: Offer[];
   appointments?: Appointment[];
   error: string | null;
+}
+
+export interface WalkInInput {
+  name: string;
+  phone: string;
+  doctorId: string;
+  startAt: string;
+  forChild: boolean;
+}
+
+export interface WalkInResult {
+  ok: boolean;
+  message: string;
+  patientCreated: boolean;
+  patient: { id: string; name: string; phone: string };
+  appointment: Appointment;
+  appointments: Appointment[];
+}
+
+export interface AvailabilityDay {
+  dayOfWeek: number;
+  day: string;
+  start: string;
+  end: string;
+  lastSlot: string;
+}
+
+export interface Availability {
+  doctorName: string;
+  speciality: string;
+  days: AvailabilityDay[];
+  free: Offer[];
+  closed: Offer[];
+  kept?: string[];
+  message?: string;
 }

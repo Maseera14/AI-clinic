@@ -1,6 +1,6 @@
 // Thin client for the ShifaCare API. Every piece of clinic data comes from here.
 import { API_URL } from "../config";
-import type { Appointment, ChatResult, ChatState, Clinic, Role, User } from "../types";
+import type { Appointment, Availability, ChatResult, ChatState, Clinic, Offer, Role, User, WalkInInput, WalkInResult } from "../types";
 
 const TOKEN_KEY = "shifacare.token";
 
@@ -10,11 +10,14 @@ export const setToken = (t: string | null) => (t ? localStorage.setItem(TOKEN_KE
 export class ApiError extends Error {
   status: number;
   code?: string;
-  constructor(message: string, status = 0, code?: string) {
+  /** replacement times the server suggests when a booking is refused */
+  offers: Offer[];
+  constructor(message: string, status = 0, code?: string, offers: Offer[] = []) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
+    this.offers = offers;
   }
 }
 
@@ -26,8 +29,8 @@ export function setUnauthorizedHandler(fn: (() => void) | null) {
 
 async function toApiError(res: Response): Promise<ApiError> {
   try {
-    const body = (await res.json()) as { error?: string; code?: string };
-    return new ApiError(body.error || `Request failed (${res.status}).`, res.status, body.code);
+    const body = (await res.json()) as { error?: string; code?: string; offers?: Offer[] };
+    return new ApiError(body.error || `Request failed (${res.status}).`, res.status, body.code, body.offers ?? []);
   } catch {
     return new ApiError(`Request failed (${res.status}).`, res.status);
   }
@@ -66,22 +69,32 @@ export const api = {
 
   login: (email: string, password: string) =>
     json<{ token: string; user: User }>("auth/login", { method: "POST", body: JSON.stringify({ email, password }) }, false),
+  logout: () => post<{ ok: boolean }>("auth/logout"),
   me: async () => (await json<{ user: User }>("me")).user,
 
   appointmentsFor: async (role: Role): Promise<Appointment[]> => {
-    const path = role === "PATIENT" ? "appointments/mine" : role === "RECEPTION" ? "reception/appointments" : "doctor/appointments";
+    const path = role === "PATIENT" ? "appointments/mine" : role === "RECEPTION" ? "reception/appointments?status=ALL" : "doctor/appointments";
     return (await json<{ appointments: Appointment[] }>(path)).appointments;
   },
 
   chat: () => json<ChatState>("chat"),
-  confirm: () => post<ChatResult>("chat/confirm"),
-  decline: () => post<ChatResult>("chat/decline"),
+  confirm: (pendingActionId?: string) => post<ChatResult>("chat/confirm", pendingActionId ? { pendingActionId } : {}),
+  decline: (pendingActionId?: string) => post<ChatResult>("chat/decline", pendingActionId ? { pendingActionId } : {}),
+  choose: (startAt: string) => post<ChatResult>("chat/choose", { startAt }),
+
+  receptionSlots: (doctorId: string) => json<{ doctorId: string; doctorName: string; free: Offer[] }>(`reception/slots?doctorId=${encodeURIComponent(doctorId)}`),
+  walkIn: (input: WalkInInput) => post<WalkInResult>("reception/walk-in", input),
+
+  availability: () => json<Availability>("doctor/availability"),
+  saveAvailability: (days: { dayOfWeek: number; start: string; end: string }[]) =>
+    json<Availability>("doctor/availability", { method: "PUT", body: JSON.stringify({ days }) }),
+  timeOff: (startAt: string, closed: boolean) => post<Availability>("doctor/time-off", { startAt, closed }),
 
   reset: () => post<{ ok: boolean; message: string; appointments: Appointment[] }>("reception/reset"),
 
   /** Sends a chat message. The API streams progress ("Checking Dr. Nadia's availability…") as server-sent events. */
   async sendMessage(message: string, onStatus: (text: string) => void): Promise<ChatResult> {
-    const res = await call("chat", { method: "POST", body: JSON.stringify({ message }) });
+    const res = await call("chat", { method: "POST", body: JSON.stringify({ message }), headers: { Accept: "text/event-stream" } });
     if (!(res.headers.get("content-type") ?? "").includes("event-stream") || !res.body) {
       return (await res.json()) as ChatResult;
     }
