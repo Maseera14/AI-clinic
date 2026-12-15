@@ -3,6 +3,7 @@ import { CLINIC_CITY, CLINIC_NAME, CLINIC_TODAY } from "../config";
 import { fmtMedium } from "../lib/dates";
 import { logout } from "../lib/store";
 import type { User } from "../types";
+import { NotificationBell } from "./NotificationBell";
 import { Logo } from "./ui";
 
 const roleLabel: Record<User["role"], string> = {
@@ -28,6 +29,7 @@ export function Header({ user }: { user: User }) {
             Clinic date: <strong>{fmtMedium(CLINIC_TODAY)}</strong>
           </span>
         </div>
+        <NotificationBell user={user} />
         <div className="user-chip">
           <div className="avatar">{user.name.replace("Dr. ", "").charAt(0)}</div>
           <div className="user-text">

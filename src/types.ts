@@ -91,11 +91,27 @@ export interface ChatState {
   context: ChatContext;
 }
 
+export type NotificationKind = "BOOKED" | "RESCHEDULED" | "CANCELLED" | "REMINDER";
+
+export interface AppNotification {
+  id: number;
+  userId: string; // recipient
+  kind: NotificationKind;
+  title: string;
+  body: string;
+  ts: number;
+  read: boolean;
+  appointmentId?: number;
+  key?: string; // used to de-duplicate reminders
+}
+
 export interface DbState {
   appointments: Appointment[];
   changelog: ChangeLogEntry[];
   chats: Record<string, ChatState>;
+  notifications: AppNotification[];
   nextAppointmentId: number;
   nextLogId: number;
+  nextNotificationId: number;
   simulateAiFailure: boolean;
 }

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CalendarCheck, CalendarX } from "lucide-react";
+import { Bell, CalendarCheck, CalendarX, History } from "lucide-react";
 import { CLINIC_TODAY } from "../config";
 import { doctorById, userById } from "../data/seed";
 import { fmtLong, splitStart } from "../lib/dates";
@@ -7,6 +7,7 @@ import { workingDaysLabel } from "../lib/schedule";
 import { useDb } from "../lib/store";
 import type { User } from "../types";
 import { DaySchedule } from "./DaySchedule";
+import { describeChange } from "./ReceptionView";
 import { Card, Empty } from "./ui";
 
 export function DoctorView({ user }: { user: User }) {
@@ -16,6 +17,8 @@ export function DoctorView({ user }: { user: User }) {
   const upcoming = db.appointments
     .filter((a) => a.doctorId === doc.id && a.status === "BOOKED")
     .sort((a, b) => (a.start < b.start ? -1 : 1));
+  const myIds = new Set(db.appointments.filter((a) => a.doctorId === doc.id).map((a) => a.id));
+  const recent = db.changelog.filter((c) => myIds.has(c.appointmentId)).reverse().slice(0, 10);
 
   return (
     <div className="reception">
@@ -31,6 +34,7 @@ export function DoctorView({ user }: { user: User }) {
         <Card title="Day schedule" icon={<CalendarCheck size={18} />}>
           <DaySchedule date={date} onDateChange={setDate} appointments={db.appointments} doctorIds={[doc.id]} />
         </Card>
+        <div className="reception-side">
         <Card title="Upcoming appointments" icon={<CalendarCheck size={18} />}>
           {upcoming.length === 0 ? (
             <Empty icon={<CalendarX size={26} />}>No upcoming appointments.</Empty>
@@ -49,6 +53,27 @@ export function DoctorView({ user }: { user: User }) {
             </ul>
           )}
         </Card>
+        <Card title="Recent patient changes" icon={<History size={18} />}>
+          {recent.length === 0 ? (
+            <Empty icon={<Bell size={26} />}>Nothing yet. When a patient books, moves or cancels, it shows here and in your bell.</Empty>
+          ) : (
+            <ul className="activity">
+              {recent.map((c) => {
+                const a = db.appointments.find((x) => x.id === c.appointmentId);
+                return (
+                  <li key={c.id}>
+                    <span className={`act act-${c.action.toLowerCase()}`}>{c.action.toLowerCase()}</span>
+                    <div>
+                      <strong>{a ? userById(a.patientId)?.name : "Patient"}</strong>
+                      <div className="small">{describeChange(c)}</div>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Card>
+        </div>
       </div>
     </div>
   );

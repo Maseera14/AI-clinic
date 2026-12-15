@@ -57,8 +57,10 @@ export function seedState(prev?: Pick<DbState, "simulateAiFailure">): DbState {
     appointments: seedAppointments(),
     changelog: [],
     chats: {},
+    notifications: [],
     nextAppointmentId: 4,
     nextLogId: 1,
+    nextNotificationId: 1,
     simulateAiFailure: prev?.simulateAiFailure ?? false,
   };
 }
