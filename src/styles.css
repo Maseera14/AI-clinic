@@ -2232,20 +2232,6 @@ code {
   --accent-line: #bfe0da;
   --page: #eaf3f1;
 }
-.app.role-reception {
-  --accent: #3b4fb8;
-  --accent-dark: #25327a;
-  --accent-soft: #e8ebf9;
-  --accent-line: #c5ccee;
-  --page: #eceef8;
-}
-.app.role-doctor {
-  --accent: #7b3fa0;
-  --accent-dark: #4b2166;
-  --accent-soft: #f1e8f6;
-  --accent-line: #dcc6ea;
-  --page: #f3eef7;
-}
 .app {
   background: var(--page);
 }
