@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { CalendarCheck, Clock, Loader2, MessageSquareText, ShieldCheck } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { DEMO_ACCOUNTS, DEMO_PASSWORD } from "../demoAccounts";
 import { SHOW_DEMO_LOGINS } from "../config";
 import { api, setToken } from "../lib/api";
@@ -47,20 +47,6 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
           </div>
           <img className="hero-photo" src="/clinic-consultation.png" alt="A doctor going through an appointment schedule with a patient" />
           <h2 className="hero-title">See your doctor without the phone calls.</h2>
-          <ul className="hero-points">
-            <li>
-              <MessageSquareText size={18} /> Write to us the way you would text a friend, in English or Roman Urdu.
-            </li>
-            <li>
-              <ShieldCheck size={18} /> Nothing is booked, moved or cancelled until you say yes.
-            </li>
-            <li>
-              <CalendarCheck size={18} /> Reception sees every change as it happens.
-            </li>
-            <li>
-              <Clock size={18} /> {clinic.banner}
-            </li>
-          </ul>
           <div className="hero-doctors">
             {clinic.doctors.map((d) => (
               <div key={d.id} className="hero-doctor">

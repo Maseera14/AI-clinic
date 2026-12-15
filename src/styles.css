@@ -363,7 +363,7 @@ code {
 }
 .login-hero-inner {
   width: 100%;
-  max-width: 540px;
+  max-width: 620px;
   margin: 0 auto;
 }
 .hero-brand {
@@ -382,11 +382,11 @@ code {
 .hero-photo {
   display: block;
   width: 100%;
-  aspect-ratio: 16 / 7;
+  aspect-ratio: 4 / 3;
   object-fit: cover;
-  object-position: center 45%;
-  border-radius: 10px;
-  margin: 22px 0 20px;
+  object-position: center 40%;
+  border-radius: 12px;
+  margin: 26px 0 24px;
 }
 .hero-title {
   font-family: var(--serif);
