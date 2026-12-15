@@ -14,7 +14,8 @@
   --amber: #d97706;
   --green: #16a34a;
   --blue: #2563eb;
-  --radius: 14px;
+  --radius: 12px;
+  --serif: "Source Serif 4", "Iowan Old Style", Georgia, "Times New Roman", serif;
   --shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 16px rgba(15, 23, 42, 0.05);
   font-family: Inter, "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
   color: var(--ink);
@@ -232,8 +233,7 @@ code {
   justify-content: space-between;
   gap: 16px;
   padding: 10px 24px;
-  background: rgba(255, 255, 255, 0.92);
-  backdrop-filter: blur(8px);
+  background: #fff;
   border-bottom: 1px solid var(--line);
 }
 .header-brand {
@@ -355,14 +355,15 @@ code {
   grid-template-columns: minmax(360px, 1.05fr) minmax(380px, 1fr);
 }
 .login-hero {
-  background: linear-gradient(160deg, #0f766e 0%, #115e59 55%, #134e4a 100%);
-  color: #fff;
+  background: #0c3f3b;
+  color: #f2f7f6;
   display: flex;
   align-items: center;
-  padding: 48px;
+  padding: 32px 48px;
 }
 .login-hero-inner {
-  max-width: 520px;
+  width: 100%;
+  max-width: 540px;
   margin: 0 auto;
 }
 .hero-brand {
@@ -371,59 +372,72 @@ code {
   gap: 14px;
 }
 .hero-brand h1 {
-  font-size: 22px;
+  font-size: 20px;
+  font-weight: 700;
 }
 .hero-brand p {
-  opacity: 0.8;
+  opacity: 0.75;
   font-size: 14px;
 }
+.hero-photo {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 7;
+  object-fit: cover;
+  object-position: center 45%;
+  border-radius: 10px;
+  margin: 22px 0 20px;
+}
 .hero-title {
-  font-size: 34px;
-  line-height: 1.15;
-  letter-spacing: -0.02em;
-  margin: 40px 0 22px;
+  font-family: var(--serif);
+  font-weight: 600;
+  font-size: 29px;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  margin: 0 0 14px;
 }
 .hero-points {
   list-style: none;
   padding: 0;
-  margin: 0 0 30px;
+  margin: 0 0 18px;
   display: grid;
-  gap: 12px;
+  gap: 8px;
+  font-size: 14.5px;
+  color: #d5e4e1;
 }
 .hero-points li {
   display: flex;
   gap: 10px;
   align-items: flex-start;
-  opacity: 0.95;
 }
 .hero-points svg {
   flex: none;
-  margin-top: 2px;
-  color: #5eead4;
+  margin-top: 3px;
+  color: #8fd3c8;
 }
 .hero-doctors {
   display: grid;
-  gap: 10px;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  padding: 14px 16px;
-  border-radius: 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
 }
 .hero-doctor {
   display: flex;
   gap: 10px;
-  align-items: flex-start;
+  align-items: baseline;
+  padding: 7px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.16);
   font-size: 14px;
 }
 .hero-doctor .dot {
-  margin-top: 6px;
-  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.6);
+  flex: none;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.55);
+  align-self: center;
 }
 .hero-doctor strong {
   display: block;
+  font-weight: 600;
 }
 .hero-doctor span {
-  opacity: 0.8;
+  color: #b9cfcb;
   font-size: 13px;
 }
 .login-panel {
@@ -491,7 +505,7 @@ code {
 /* ---------- patient layout ---------- */
 .patient-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(320px, 1fr);
+  grid-template-columns: minmax(0, 1.3fr) minmax(400px, 1fr);
   gap: 20px;
   align-items: start;
 }
@@ -552,13 +566,6 @@ code {
   gap: 6px;
   font-size: 12.5px;
   color: var(--muted);
-}
-.online i {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--green);
-  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.18);
 }
 .chat-body {
   flex: 1;
@@ -2112,4 +2119,107 @@ code {
 
 .avail-toggle input:checked + .toggle-ui {
   background: var(--teal-600);
+}
+
+/* ---------- API-driven additions ---------- */
+.splash {
+  min-height: 100vh;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  text-align: center;
+  padding: 24px;
+  color: var(--ink-2);
+}
+.book-picker {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border: 1px dashed var(--teal-100);
+  background: var(--teal-50);
+  border-radius: 12px;
+}
+.hours-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.hours-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+}
+.nowrap {
+  white-space: nowrap;
+}
+
+/* ---------- API-driven additions ---------- */
+.splash {
+  min-height: 100vh;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  text-align: center;
+  padding: 24px;
+  color: var(--ink-2);
+}
+.book-picker {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border: 1px dashed var(--teal-100);
+  background: var(--teal-50);
+  border-radius: 12px;
+}
+.hours-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.hours-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+}
+
+/* ---------- polish ---------- */
+.page-head h1,
+.login-card h2 {
+  font-family: var(--serif);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.page-head h1 {
+  font-size: 28px;
+}
+.login-panel {
+  background: #f7f8f6;
+}
+.login-card {
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+}
+.demo-accounts {
+  border-top: 1px solid var(--line);
+}
+.bot-avatar {
+  border-radius: 10px;
+}
+@media (max-width: 900px) {
+  .hero-photo {
+    aspect-ratio: 16 / 7;
+    margin: 20px 0 18px;
+  }
+  .hero-points {
+    display: none;
+  }
 }

@@ -1,39 +1,22 @@
-import { useEffect, useState } from "react";
-import { CalendarClock, CalendarX2, CheckCircle2, History, Plus, Repeat, Trash2 } from "lucide-react";
-import { doctorById } from "../data/seed";
-import { fmtLong, fmtStartShort, splitStart } from "../lib/dates";
-import { useDb } from "../lib/store";
-import type { Appointment } from "../types";
-import { BookingModal, CancelModal } from "./AppointmentModals";
+import { useState } from "react";
+import { CalendarClock, CalendarX2, History, Loader2, Plus, Repeat, Trash2 } from "lucide-react";
+import { useClinic } from "../lib/clinic";
+import { fmtIsoShort, fmtLong, isoDate } from "../lib/dates";
+import { useFeed } from "../lib/feed";
 import { Card, DoctorDot, Empty, StatusBadge } from "./ui";
 
-type Modal = { type: "book" } | { type: "reschedule"; appt: Appointment } | { type: "cancel"; appt: Appointment } | null;
-
-export function MyAppointments({ patientId }: { patientId: string }) {
-  const db = useDb();
+/**
+ * Lists the patient's appointments from the API. Booking, moving and cancelling always go through the
+ * assistant, so the server's rules and the confirmation step apply to every change.
+ */
+export function MyAppointments({ onAsk }: { onAsk: (text: string, send: boolean) => void }) {
+  const { appointments, loading, error } = useFeed();
+  const { clinic } = useClinic();
   const [showCancelled, setShowCancelled] = useState(false);
-  const [modal, setModal] = useState<Modal>(null);
-  const [notice, setNotice] = useState("");
+  const [picking, setPicking] = useState(false);
 
-  useEffect(() => {
-    if (!notice) return;
-    const t = window.setTimeout(() => setNotice(""), 6000);
-    return () => window.clearTimeout(t);
-  }, [notice]);
-
-  const mine = db.appointments.filter((a) => a.patientId === patientId);
-  const booked = mine.filter((a) => a.status === "BOOKED").sort((a, b) => (a.start < b.start ? -1 : 1));
-  const cancelled = mine.filter((a) => a.status === "CANCELLED");
-
-  function lastChange(id: number) {
-    const entries = db.changelog.filter((c) => c.appointmentId === id);
-    return entries[entries.length - 1];
-  }
-
-  function done(message: string) {
-    setModal(null);
-    setNotice(message);
-  }
+  const booked = appointments.filter((a) => a.status === "BOOKED").sort((a, b) => (a.startAt < b.startAt ? -1 : 1));
+  const cancelled = appointments.filter((a) => a.status === "CANCELLED");
 
   return (
     <Card
@@ -42,57 +25,87 @@ export function MyAppointments({ patientId }: { patientId: string }) {
       actions={
         <div className="card-actions">
           <span className="count-pill">{booked.length}</span>
-          <button className="btn btn-primary btn-sm" onClick={() => setModal({ type: "book" })}>
+          <button className="btn btn-primary btn-sm" onClick={() => setPicking((v) => !v)} aria-expanded={picking}>
             <Plus size={15} /> Book
           </button>
         </div>
       }
       className="appts-card"
     >
-      {notice && (
-        <div className="alert alert-success inline" role="status">
-          <CheckCircle2 size={16} /> {notice}
+      {picking && (
+        <div className="book-picker">
+          <span className="muted small">Who would you like to see? The assistant will check the schedule and ask you to confirm.</span>
+          <div className="chips">
+            {clinic.doctors.map((d) => (
+              <button
+                key={d.id}
+                className="chip"
+                onClick={() => {
+                  setPicking(false);
+                  onAsk(`Book ${d.name} on `, false);
+                }}
+              >
+                <DoctorDot doctorId={d.id} /> {d.name}
+              </button>
+            ))}
+          </div>
         </div>
       )}
 
-      {booked.length === 0 ? (
+      {error && (
+        <div className="alert alert-error inline" role="alert">
+          {error}
+        </div>
+      )}
+
+      {loading ? (
+        <Empty icon={<Loader2 size={24} className="spin" />}>Loading your appointments…</Empty>
+      ) : booked.length === 0 ? (
         <Empty icon={<CalendarX2 size={28} />}>
-          No upcoming appointments. Tap “Book”, or ask the assistant, e.g. “Book Dr. Nadia tomorrow at 11”.
+          No upcoming appointments. Tap “Book”, or ask the assistant, e.g. “Book {clinic.doctors[0]?.name ?? "a doctor"} tomorrow at 11”.
         </Empty>
       ) : (
         <ul className="appt-list">
           {booked.map((a) => {
-            const d = doctorById(a.doctorId);
-            const { date, time } = splitStart(a.start);
-            const last = lastChange(a.id);
+            const last = a.history[a.history.length - 1];
             return (
               // key includes the start so the card re-animates whenever it is moved
-              <li key={`${a.id}-${a.start}`} className="appt-item flash" style={{ borderLeftColor: d.color }}>
+              <li key={`${a.id}-${a.startAt}`} className="appt-item flash" style={{ borderLeftColor: "var(--teal-600)" }}>
                 <div className="appt-time">
-                  <strong>{time}</strong>
-                  <span>{fmtLong(date)}</span>
+                  <strong>{a.timeLabel}</strong>
+                  <span>{fmtLong(isoDate(a.startAt))}</span>
                 </div>
                 <div className="appt-info">
                   <div className="appt-doc">
-                    <DoctorDot doctorId={d.id} />
-                    {d.name}
+                    <DoctorDot doctorId={a.doctorId} />
+                    {a.doctorName}
                   </div>
                   <div className="muted">
-                    {d.speciality} · {a.reason}
+                    {a.speciality}
+                    {a.reason ? ` · ${a.reason}` : ""}
+                    {a.forChild ? " · for your child" : ""}
                   </div>
                   {last?.action === "RESCHEDULED" && last.oldStart && (
                     <div className="appt-note">
-                      <History size={13} /> Moved from {fmtStartShort(last.oldStart)}
+                      <History size={13} /> Moved from {fmtIsoShort(last.oldStart)}
                     </div>
                   )}
                 </div>
                 <div className="appt-side">
                   <StatusBadge status={a.status} />
                   <div className="appt-buttons">
-                    <button className="mini-btn" onClick={() => setModal({ type: "reschedule", appt: a })} aria-label={`Reschedule appointment with ${d.name}`}>
+                    <button
+                      className="mini-btn"
+                      onClick={() => onAsk(`Move my appointment with ${a.doctorName} on ${a.fullLabel} to `, false)}
+                      aria-label={`Reschedule appointment with ${a.doctorName}`}
+                    >
                       <Repeat size={13} /> Move
                     </button>
-                    <button className="mini-btn danger" onClick={() => setModal({ type: "cancel", appt: a })} aria-label={`Cancel appointment with ${d.name}`}>
+                    <button
+                      className="mini-btn danger"
+                      onClick={() => onAsk(`Cancel my appointment with ${a.doctorName} on ${a.fullLabel}`, true)}
+                      aria-label={`Cancel appointment with ${a.doctorName}`}
+                    >
                       <Trash2 size={13} /> Cancel
                     </button>
                   </div>
@@ -113,8 +126,8 @@ export function MyAppointments({ patientId }: { patientId: string }) {
               {cancelled.map((a) => (
                 <li key={a.id} className="appt-item cancelled">
                   <div className="appt-info">
-                    <div className="appt-doc">{doctorById(a.doctorId).name}</div>
-                    <div className="muted">{fmtStartShort(a.start)}</div>
+                    <div className="appt-doc">{a.doctorName}</div>
+                    <div className="muted">{a.listLabel}</div>
                   </div>
                   <StatusBadge status={a.status} />
                 </li>
@@ -123,12 +136,6 @@ export function MyAppointments({ patientId }: { patientId: string }) {
           )}
         </div>
       )}
-
-      {modal?.type === "book" && <BookingModal actorId={patientId} patientId={patientId} onClose={() => setModal(null)} onDone={done} />}
-      {modal?.type === "reschedule" && (
-        <BookingModal actorId={patientId} patientId={patientId} appointment={modal.appt} onClose={() => setModal(null)} onDone={done} />
-      )}
-      {modal?.type === "cancel" && <CancelModal actorId={patientId} appointment={modal.appt} onClose={() => setModal(null)} onDone={done} />}
     </Card>
   );
 }

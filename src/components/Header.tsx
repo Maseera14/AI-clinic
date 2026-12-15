@@ -1,33 +1,30 @@
 import { CalendarDays, LogOut } from "lucide-react";
-import { CLINIC_CITY, CLINIC_NAME, CLINIC_TODAY } from "../config";
-import { fmtMedium } from "../lib/dates";
-import { logout } from "../lib/store";
-import type { User } from "../types";
+import { useClinic } from "../lib/clinic";
+import type { Role, User } from "../types";
 import { NotificationBell } from "./NotificationBell";
 import { Logo } from "./ui";
 
-const roleLabel: Record<User["role"], string> = {
-  patient: "Patient",
-  reception: "Admin",
-  doctor: "Doctor",
+const roleLabel: Record<Role, string> = {
+  PATIENT: "Patient",
+  RECEPTION: "Admin",
+  DOCTOR: "Doctor",
 };
 
-export function Header({ user }: { user: User }) {
+export function Header({ user, onLogout }: { user: User; onLogout: () => void }) {
+  const { clinic } = useClinic();
   return (
     <header className="header">
       <div className="header-brand">
         <Logo />
         <div>
-          <div className="brand-name">{CLINIC_NAME}</div>
-          <div className="brand-sub">{CLINIC_CITY}</div>
+          <div className="brand-name">{clinic.name}</div>
+          <div className="brand-sub">{clinic.city}</div>
         </div>
       </div>
       <div className="header-right">
-        <div className="date-chip" title="Fixed demo date">
+        <div className="date-chip" title="Clinic date (set by the server)">
           <CalendarDays size={16} />
-          <span>
-            Clinic date: <strong>{fmtMedium(CLINIC_TODAY)}</strong>
-          </span>
+          <span>{clinic.banner}</span>
         </div>
         <NotificationBell user={user} />
         <div className="user-chip">
@@ -37,7 +34,7 @@ export function Header({ user }: { user: User }) {
             <span className="user-role">{roleLabel[user.role]}</span>
           </div>
         </div>
-        <button className="btn btn-ghost" onClick={logout}>
+        <button className="btn btn-ghost" onClick={onLogout}>
           <LogOut size={16} />
           <span className="hide-sm">Log out</span>
         </button>

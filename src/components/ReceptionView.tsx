@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import {
   Activity,
   CalendarCheck,
@@ -9,120 +9,100 @@ import {
   ChevronUp,
   History,
   LayoutList,
+  Loader2,
   RefreshCcw,
   RotateCcw,
-  Repeat,
   Search,
   Table2,
-  Trash2,
-  UserPlus,
   Users,
-  UsersRound,
-  Plus,
-  Wrench,
 } from "lucide-react";
-import { CLINIC_TODAY } from "../config";
-import { DOCTORS, allPatients, doctorById, userById } from "../data/seed";
-import { fmtShort, fmtStartShort, fmtTimeStamp, splitStart } from "../lib/dates";
-import { resetDemoData, setSimulateAiFailure, useDb } from "../lib/store";
-import { BookingModal, CancelModal, NewPatientModal } from "./AppointmentModals";
-import type { Appointment, ChangeLogEntry } from "../types";
+import { api } from "../lib/api";
+import { useClinic } from "../lib/clinic";
+import { fmtIsoShort, fmtShort, fmtWhen, isoDate } from "../lib/dates";
+import { useFeed } from "../lib/feed";
+import type { Appointment, HistoryEntry } from "../types";
 import { DaySchedule } from "./DaySchedule";
 import { Card, DoctorDot, Empty, StatusBadge } from "./ui";
 
-const byLabel = (by: string) => (by === "reception" ? "reception" : by === "doctor" ? "the doctor" : by === "system" ? "the system" : "the patient");
-type Modal =
-  | { type: "book"; patientId?: string }
-  | { type: "move"; appt: Appointment }
-  | { type: "cancel"; appt: Appointment }
-  | { type: "patient" }
-  | null;
-
-export function describeChange(c: ChangeLogEntry): string {
-  switch (c.action) {
-    case "BOOKED":
-      return `${c.walkIn ? "Walk-in booked" : "Booked"} for ${fmtStartShort(c.newStart!)} by ${byLabel(c.by)}`;
-    case "RESCHEDULED":
-      return `Rescheduled from ${fmtStartShort(c.oldStart!)} to ${fmtStartShort(c.newStart!)} by ${byLabel(c.by)}`;
-    case "CANCELLED":
-      return `Cancelled (was ${fmtStartShort(c.oldStart!)}) by ${byLabel(c.by)}`;
-  }
+/** One line describing a history entry, e.g. "Rescheduled from Thu 17 Dec, 11:00 to Fri 18 Dec, 11:00 · Rescheduled by patient". */
+export function describeChange(h: HistoryEntry): string {
+  const by = h.summary ? ` · ${h.summary}` : "";
+  const from = h.oldStart ? fmtIsoShort(h.oldStart) : "—";
+  const to = h.newStart ? fmtIsoShort(h.newStart) : "—";
+  if (h.action === "BOOKED") return `Booked for ${to}${by}`;
+  if (h.action === "RESCHEDULED") return `Rescheduled from ${from} to ${to}${by}`;
+  return `Cancelled (was ${from})${by}`;
 }
 
+type Entry = { a: Appointment; h: HistoryEntry };
+
 export function ReceptionView() {
-  const db = useDb();
+  const { appointments, loading, error, setAppointments, refresh } = useFeed();
+  const { clinic } = useClinic();
   const [doctor, setDoctor] = useState("all");
   const [date, setDate] = useState("");
   const [status, setStatus] = useState<"all" | "BOOKED" | "CANCELLED">("all");
   const [query, setQuery] = useState("");
-  const [view, setView] = useState<"table" | "day" | "patients" | "history">("table");
-  const [modal, setModal] = useState<Modal>(null);
-  const [notice, setNotice] = useState("");
+  const [view, setView] = useState<"table" | "day" | "history">("table");
+  const [dayDate, setDayDate] = useState(clinic.clinicDate);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const [resetMsg, setResetMsg] = useState("");
+  const [resetErr, setResetErr] = useState("");
   const [hDoctor, setHDoctor] = useState("all");
   const [hAction, setHAction] = useState("all");
   const [hQuery, setHQuery] = useState("");
-  const [pQuery, setPQuery] = useState("");
-  const [dayDate, setDayDate] = useState(CLINIC_TODAY);
-  const [expanded, setExpanded] = useState<number | null>(null);
-  const [confirmReset, setConfirmReset] = useState(false);
-  const [resetDone, setResetDone] = useState(false);
-
-  useEffect(() => {
-    if (!notice) return;
-    const t = window.setTimeout(() => setNotice(""), 6000);
-    return () => window.clearTimeout(t);
-  }, [notice]);
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return db.appointments
+    return appointments
       .filter((a) => doctor === "all" || a.doctorId === doctor)
-      .filter((a) => !date || splitStart(a.start).date === date)
+      .filter((a) => !date || isoDate(a.startAt) === date)
       .filter((a) => status === "all" || a.status === status)
-      .filter((a) => !q || (userById(a.patientId)?.name.toLowerCase().includes(q) ?? false))
-      .sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : a.id - b.id));
-  }, [db.appointments, doctor, date, status, query]);
+      .filter((a) => !q || a.patientName.toLowerCase().includes(q))
+      .sort((a, b) => (a.startAt < b.startAt ? -1 : a.startAt > b.startAt ? 1 : 0));
+  }, [appointments, doctor, date, status, query]);
 
-  const booked = db.appointments.filter((a) => a.status === "BOOKED");
+  const allEntries: Entry[] = useMemo(
+    () =>
+      appointments
+        .flatMap((a) => a.history.map((h) => ({ a, h })))
+        .sort((x, y) => (x.h.createdAt < y.h.createdAt ? 1 : x.h.createdAt > y.h.createdAt ? -1 : 0)),
+    [appointments],
+  );
+  const historyRows = allEntries
+    .filter(({ h }) => hAction === "all" || h.action === hAction)
+    .filter(({ a }) => hDoctor === "all" || a.doctorId === hDoctor)
+    .filter(({ a }) => !hQuery.trim() || a.patientName.toLowerCase().includes(hQuery.trim().toLowerCase()));
+  const recent = allEntries.slice(0, 12);
+
+  const booked = appointments.filter((a) => a.status === "BOOKED");
   const stats = [
     { label: "Booked appointments", value: booked.length, icon: <CalendarCheck size={20} />, tone: "teal" },
-    {
-      label: "Today",
-      value: booked.filter((a) => splitStart(a.start).date === CLINIC_TODAY).length,
-      icon: <CalendarDays size={20} />,
-      tone: "blue",
-    },
-    { label: "Cancelled", value: db.appointments.filter((a) => a.status === "CANCELLED").length, icon: <CalendarX size={20} />, tone: "rose" },
-    { label: "Changes logged", value: db.changelog.length, icon: <Activity size={20} />, tone: "amber" },
+    { label: "Today", value: booked.filter((a) => isoDate(a.startAt) === clinic.clinicDate).length, icon: <CalendarDays size={20} />, tone: "blue" },
+    { label: "Cancelled", value: appointments.filter((a) => a.status === "CANCELLED").length, icon: <CalendarX size={20} />, tone: "rose" },
+    { label: "Changes logged", value: allEntries.length, icon: <Activity size={20} />, tone: "amber" },
   ];
 
-  const patientRows = allPatients().filter((p) => {
-    const q = pQuery.trim().toLowerCase();
-    return !q || p.name.toLowerCase().includes(q) || (p.phone ?? "").replace(/\s/g, "").includes(q.replace(/\s/g, ""));
-  });
-  const historyRows = [...db.changelog]
-    .reverse()
-    .filter((c) => hAction === "all" || c.action === hAction)
-    .filter((c) => {
-      const a = db.appointments.find((x) => x.id === c.appointmentId);
-      if (hDoctor !== "all" && a?.doctorId !== hDoctor) return false;
-      const q = hQuery.trim().toLowerCase();
-      return !q || (a ? (userById(a.patientId)?.name.toLowerCase().includes(q) ?? false) : false);
-    });
-
   const filtered = doctor !== "all" || !!date || status !== "all" || !!query;
-  const recent = [...db.changelog].reverse().slice(0, 12);
 
-  function historyOf(a: Appointment) {
-    return db.changelog.filter((c) => c.appointmentId === a.id);
-  }
-
-  function doReset() {
-    resetDemoData();
-    setConfirmReset(false);
-    setExpanded(null);
-    setResetDone(true);
-    window.setTimeout(() => setResetDone(false), 3500);
+  async function doReset() {
+    setResetting(true);
+    setResetErr("");
+    try {
+      const r = await api.reset();
+      setAppointments(r.appointments);
+      setConfirmReset(false);
+      setExpanded(null);
+      setResetMsg(r.message || "Demo data reset.");
+      window.setTimeout(() => setResetMsg(""), 4000);
+    } catch (e) {
+      setResetErr(e instanceof Error ? e.message : "Could not reset the demo data.");
+    } finally {
+      setResetting(false);
+      void refresh();
+    }
   }
 
   return (
@@ -132,28 +112,19 @@ export function ReceptionView() {
           <h1>Reception dashboard</h1>
           <p className="muted">Every appointment and every change, updated live.</p>
         </div>
-        <div className="head-actions">
-          <button className="btn btn-outline" onClick={() => setModal({ type: "patient" })}>
-            <UserPlus size={16} /> New patient
-          </button>
-          <button className="btn btn-primary" onClick={() => setModal({ type: "book" })}>
-            <Plus size={16} /> New appointment
-          </button>
-          <button className="btn btn-danger" onClick={() => setConfirmReset(true)}>
-            <RefreshCcw size={16} /> Reset demo data
-          </button>
-        </div>
+        <button className="btn btn-danger" onClick={() => setConfirmReset(true)}>
+          <RefreshCcw size={16} /> Reset demo data
+        </button>
       </div>
 
-      {notice && (
+      {resetMsg && (
         <div className="alert alert-success" role="status">
-          <CheckCircle2 size={16} /> {notice}
+          <CheckCircle2 size={16} /> {resetMsg} All appointments and chats were deleted and the original bookings restored.
         </div>
       )}
-
-      {resetDone && (
-        <div className="alert alert-success" role="status">
-          Demo data was reset: all appointments and chats were deleted and the original 3 bookings restored.
+      {error && (
+        <div className="alert alert-error" role="alert">
+          {error}
         </div>
       )}
 
@@ -162,7 +133,7 @@ export function ReceptionView() {
           <div key={s.label} className={`stat tone-${s.tone}`}>
             <div className="stat-icon">{s.icon}</div>
             <div>
-              <div className="stat-value">{s.value}</div>
+              <div className="stat-value">{loading ? "–" : s.value}</div>
               <div className="stat-label">{s.label}</div>
             </div>
           </div>
@@ -182,9 +153,6 @@ export function ReceptionView() {
               <button className={view === "day" ? "active" : ""} onClick={() => setView("day")}>
                 <LayoutList size={15} /> Day schedule
               </button>
-              <button className={view === "patients" ? "active" : ""} onClick={() => setView("patients")}>
-                <UsersRound size={15} /> Patients
-              </button>
               <button className={view === "history" ? "active" : ""} onClick={() => setView("history")}>
                 <History size={15} /> History
               </button>
@@ -198,7 +166,7 @@ export function ReceptionView() {
                   <span>Doctor</span>
                   <select value={doctor} onChange={(e) => setDoctor(e.target.value)}>
                     <option value="all">All doctors</option>
-                    {DOCTORS.map((d) => (
+                    {clinic.doctors.map((d) => (
                       <option key={d.id} value={d.id}>
                         {d.name}
                       </option>
@@ -239,7 +207,9 @@ export function ReceptionView() {
                 )}
               </div>
 
-              {rows.length === 0 ? (
+              {loading ? (
+                <Empty icon={<Loader2 size={26} className="spin" />}>Loading appointments…</Empty>
+              ) : rows.length === 0 ? (
                 <Empty icon={<CalendarX size={28} />}>No appointments match these filters.</Empty>
               ) : (
                 <div className="table-wrap">
@@ -252,78 +222,57 @@ export function ReceptionView() {
                         <th>Time</th>
                         <th>Status</th>
                         <th>History</th>
-                        <th>Actions</th>
                       </tr>
                     </thead>
                     <tbody>
                       {rows.map((a) => {
-                        const hist = historyOf(a);
-                        const { date: d, time } = splitStart(a.start);
                         const open = expanded === a.id;
-                        const moved = hist.some((h) => h.action === "RESCHEDULED");
+                        const moved = a.history.some((h) => h.action === "RESCHEDULED");
+                        const last = a.history[a.history.length - 1];
                         return (
                           <Fragment key={a.id}>
                             <tr className={`${a.status === "CANCELLED" ? "row-cancelled" : ""} ${moved ? "row-changed" : ""}`}>
                               <td>
-                                <strong>{userById(a.patientId)?.name}</strong>
-                                {a.walkIn && <span className="walkin-pill">Walk-in</span>}
-                                <div className="muted small">{a.reason}</div>
+                                <strong>{a.patientLabel}</strong>
+                                {a.reason && <div className="muted small">{a.reason}</div>}
                               </td>
                               <td>
                                 <span className="doc-cell">
                                   <DoctorDot doctorId={a.doctorId} />
-                                  {doctorById(a.doctorId).name}
+                                  {a.doctorName}
                                 </span>
                               </td>
-                              <td>{fmtShort(d)}</td>
+                              <td>{fmtShort(isoDate(a.startAt))}</td>
                               <td>
-                                <strong>{time}</strong>
+                                <strong>{a.timeLabel}</strong>
                               </td>
                               <td>
                                 <StatusBadge status={a.status} />
                               </td>
                               <td>
-                                {hist.length > 0 ? (
+                                {last ? (
                                   <button className="history-btn" onClick={() => setExpanded(open ? null : a.id)} aria-expanded={open}>
                                     <History size={14} />
-                                    {hist[hist.length - 1].action === "RESCHEDULED"
-                                      ? "Rescheduled"
-                                      : hist[hist.length - 1].action === "CANCELLED"
-                                        ? "Cancelled"
-                                        : "New"}
+                                    {last.action === "RESCHEDULED" ? "Rescheduled" : last.action === "CANCELLED" ? "Cancelled" : "New"}
                                     {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                                   </button>
                                 ) : (
                                   <span className="muted small">No changes</span>
                                 )}
                               </td>
-                              <td>
-                                {a.status === "BOOKED" ? (
-                                  <div className="appt-buttons">
-                                    <button className="mini-btn" onClick={() => setModal({ type: "move", appt: a })} aria-label={`Move ${userById(a.patientId)?.name}'s appointment`}>
-                                      <Repeat size={13} /> Move
-                                    </button>
-                                    <button className="mini-btn danger" onClick={() => setModal({ type: "cancel", appt: a })} aria-label={`Cancel ${userById(a.patientId)?.name}'s appointment`}>
-                                      <Trash2 size={13} /> Cancel
-                                    </button>
-                                  </div>
-                                ) : (
-                                  <span className="muted small">—</span>
-                                )}
-                              </td>
                             </tr>
                             {open && (
                               <tr className="history-row">
-                                <td colSpan={7}>
+                                <td colSpan={6}>
                                   <ul className="history-list">
-                                    {hist
+                                    {a.history
                                       .slice()
                                       .reverse()
                                       .map((h) => (
                                         <li key={h.id}>
                                           <span className={`act act-${h.action.toLowerCase()}`}>{h.action.toLowerCase()}</span>
                                           {describeChange(h)}
-                                          <span className="muted"> · {fmtTimeStamp(h.time)}</span>
+                                          <span className="muted"> · {fmtWhen(h.createdAt)}</span>
                                         </li>
                                       ))}
                                   </ul>
@@ -339,60 +288,7 @@ export function ReceptionView() {
               )}
             </>
           ) : view === "day" ? (
-            <DaySchedule date={dayDate} onDateChange={setDayDate} appointments={db.appointments} />
-          ) : view === "patients" ? (
-            <>
-              <div className="filters">
-                <label className="field inline grow">
-                  <span>Find a patient</span>
-                  <div className="search">
-                    <Search size={15} />
-                    <input placeholder="Name or phone" value={pQuery} onChange={(e) => setPQuery(e.target.value)} />
-                  </div>
-                </label>
-                <button className="btn btn-primary" onClick={() => setModal({ type: "patient" })}>
-                  <UserPlus size={16} /> New patient
-                </button>
-              </div>
-              {patientRows.length === 0 ? (
-                <Empty icon={<Users size={28} />}>No patients match.</Empty>
-              ) : (
-                <div className="table-wrap">
-                  <table className="table">
-                    <thead>
-                      <tr>
-                        <th>Patient</th>
-                        <th>Phone</th>
-                        <th>Login</th>
-                        <th>Upcoming</th>
-                        <th></th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {patientRows.map((p) => {
-                        const n = booked.filter((a) => a.patientId === p.id).length;
-                        return (
-                          <tr key={p.id}>
-                            <td>
-                              <strong>{p.name}</strong>
-                              {p.createdByReception && <span className="walkin-pill new">Added by reception</span>}
-                            </td>
-                            <td>{p.phone ?? <span className="muted small">—</span>}</td>
-                            <td>{p.email ? <span className="small">{p.email}</span> : <span className="muted small">No login</span>}</td>
-                            <td>{n}</td>
-                            <td>
-                              <button className="mini-btn" onClick={() => setModal({ type: "book", patientId: p.id })}>
-                                <Plus size={13} /> Book
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </>
+            <DaySchedule date={dayDate} onDateChange={setDayDate} appointments={appointments} />
           ) : (
             <>
               <div className="filters">
@@ -400,7 +296,7 @@ export function ReceptionView() {
                   <span>Doctor</span>
                   <select value={hDoctor} onChange={(e) => setHDoctor(e.target.value)}>
                     <option value="all">All doctors</option>
-                    {DOCTORS.map((d) => (
+                    {clinic.doctors.map((d) => (
                       <option key={d.id} value={d.id}>
                         {d.name}
                       </option>
@@ -425,7 +321,7 @@ export function ReceptionView() {
                 </label>
               </div>
               {historyRows.length === 0 ? (
-                <Empty icon={<History size={28} />}>No changes match. Every booking, move and cancellation is recorded here.</Empty>
+                <Empty icon={<History size={28} />}>No changes yet. Every booking, move and cancellation is recorded here.</Empty>
               ) : (
                 <div className="table-wrap">
                   <table className="table">
@@ -436,28 +332,22 @@ export function ReceptionView() {
                         <th>Patient</th>
                         <th>Doctor</th>
                         <th>Details</th>
-                        <th>By</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {historyRows.map((c) => {
-                        const appt = db.appointments.find((a) => a.id === c.appointmentId);
-                        return (
-                          <tr key={c.id}>
-                            <td className="nowrap small">{fmtTimeStamp(c.time)}</td>
-                            <td>
-                              <span className={`act act-${c.action.toLowerCase()}`}>{c.action.toLowerCase()}</span>
-                              {c.walkIn && <span className="walkin-pill">Walk-in</span>}
-                            </td>
-                            <td>
-                              <strong>{appt ? userById(appt.patientId)?.name : "Unknown"}</strong>
-                            </td>
-                            <td>{appt ? doctorById(appt.doctorId).short : ""}</td>
-                            <td className="small">{describeChange(c)}</td>
-                            <td className="small capitalize">{c.by}</td>
-                          </tr>
-                        );
-                      })}
+                      {historyRows.map(({ a, h }) => (
+                        <tr key={h.id}>
+                          <td className="nowrap small">{fmtWhen(h.createdAt)}</td>
+                          <td>
+                            <span className={`act act-${h.action.toLowerCase()}`}>{h.action.toLowerCase()}</span>
+                          </td>
+                          <td>
+                            <strong>{a.patientName}</strong>
+                          </td>
+                          <td>{a.doctorName}</td>
+                          <td className="small">{describeChange(h)}</td>
+                        </tr>
+                      ))}
                     </tbody>
                   </table>
                 </div>
@@ -472,103 +362,45 @@ export function ReceptionView() {
               <Empty icon={<Activity size={26} />}>No changes yet. They show up here the moment a patient books, moves or cancels.</Empty>
             ) : (
               <ul className="activity">
-                {recent.map((c) => {
-                  const appt = db.appointments.find((a) => a.id === c.appointmentId);
-                  return (
-                    <li key={c.id}>
-                      <span className={`act act-${c.action.toLowerCase()}`}>{c.action.toLowerCase()}</span>
-                      <div>
-                        <strong>{appt ? userById(appt.patientId)?.name : "Unknown"}</strong>
-                        <span className="muted"> · {appt ? doctorById(appt.doctorId).short : ""}</span>
-                        <div className="small">{describeChange(c)}</div>
-                        <div className="muted small">{fmtTimeStamp(c.time)}</div>
-                      </div>
-                    </li>
-                  );
-                })}
+                {recent.map(({ a, h }) => (
+                  <li key={h.id}>
+                    <span className={`act act-${h.action.toLowerCase()}`}>{h.action.toLowerCase()}</span>
+                    <div>
+                      <strong>{a.patientName}</strong>
+                      <span className="muted"> · {a.doctorName}</span>
+                      <div className="small">{describeChange(h)}</div>
+                      <div className="muted small">{fmtWhen(h.createdAt)}</div>
+                    </div>
+                  </li>
+                ))}
               </ul>
             )}
-          </Card>
-
-          <Card title="Demo tools" icon={<Wrench size={18} />}>
-            <label className="toggle">
-              <input
-                type="checkbox"
-                checked={db.simulateAiFailure}
-                onChange={(e) => setSimulateAiFailure(e.target.checked)}
-              />
-              <span className="toggle-ui" />
-              <span>
-                Simulate AI service outage
-                <small>Patients will see the “assistant isn’t responding” error.</small>
-              </span>
-            </label>
           </Card>
         </div>
       </div>
 
-      {modal?.type === "patient" && (
-        <NewPatientModal
-          onClose={() => setModal(null)}
-          onCreated={(p) => {
-            setModal(null);
-            setNotice(`${p.name} was added as a new patient.`);
-          }}
-        />
-      )}
-      {modal?.type === "book" && (
-        <BookingModal
-          actorId="reception"
-          receptionMode
-          patientId={modal.patientId}
-          onClose={() => setModal(null)}
-          onDone={(m) => {
-            setModal(null);
-            setNotice(m);
-          }}
-        />
-      )}
-      {modal?.type === "move" && (
-        <BookingModal
-          actorId="reception"
-          receptionMode
-          appointment={modal.appt}
-          onClose={() => setModal(null)}
-          onDone={(m) => {
-            setModal(null);
-            setNotice(m);
-          }}
-        />
-      )}
-      {modal?.type === "cancel" && (
-        <CancelModal
-          actorId="reception"
-          appointment={modal.appt}
-          onClose={() => setModal(null)}
-          onDone={(m) => {
-            setModal(null);
-            setNotice(m);
-          }}
-        />
-      )}
-
       {confirmReset && (
-        <div className="modal-backdrop" onClick={() => setConfirmReset(false)}>
+        <div className="modal-backdrop" onClick={() => !resetting && setConfirmReset(false)}>
           <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
             <div className="modal-icon">
               <RotateCcw size={22} />
             </div>
             <h3>Reset demo data?</h3>
             <p>
-              This deletes <strong>all appointments, chats, history, added patients and availability changes</strong> and restores the
-              original 3 bookings (Bilal, Usama and Rabia). Hira will have none.
+              This deletes <strong>all appointments, chats and history</strong> on the server and restores the original seed bookings for everyone.
             </p>
+            {resetErr && (
+              <div className="alert alert-error" role="alert">
+                {resetErr}
+              </div>
+            )}
             <div className="modal-actions">
-              <button className="btn btn-outline" onClick={() => setConfirmReset(false)}>
+              <button className="btn btn-outline" onClick={() => setConfirmReset(false)} disabled={resetting}>
                 Keep current data
               </button>
-              <button className="btn btn-danger" onClick={doReset}>
-                Yes, reset
+              <button className="btn btn-danger" onClick={() => void doReset()} disabled={resetting}>
+                {resetting ? <Loader2 size={16} className="spin" /> : null}
+                {resetting ? "Resetting…" : "Yes, reset"}
               </button>
             </div>
           </div>

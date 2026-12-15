@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { doctorById } from "../data/seed";
-import type { AppointmentStatus } from "../types";
+import { useClinic } from "../lib/clinic";
+import type { Appointment } from "../types";
 
 export function Logo({ size = 36 }: { size?: number }) {
   return (
@@ -11,12 +11,13 @@ export function Logo({ size = 36 }: { size?: number }) {
   );
 }
 
-export function StatusBadge({ status }: { status: AppointmentStatus }) {
+export function StatusBadge({ status }: { status: Appointment["status"] }) {
   return <span className={`badge badge-${status.toLowerCase()}`}>{status === "BOOKED" ? "Booked" : "Cancelled"}</span>;
 }
 
 export function DoctorDot({ doctorId }: { doctorId: string }) {
-  return <span className="dot" style={{ background: doctorById(doctorId).color }} />;
+  const { colorOf } = useClinic();
+  return <span className="dot" style={{ background: colorOf(doctorId) }} />;
 }
 
 export function Card({

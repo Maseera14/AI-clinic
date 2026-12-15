@@ -1,45 +1,38 @@
 import { useState, type FormEvent } from "react";
-import { CalendarCheck, Clock, Loader2, ShieldCheck, Sparkles } from "lucide-react";
-import { CLINIC_CITY, CLINIC_NAME, CLINIC_TODAY } from "../config";
-import { DOCTORS, USERS } from "../data/seed";
-import { fmtMedium } from "../lib/dates";
-import { availabilitySummary } from "../lib/schedule";
-import { login, useDb } from "../lib/store";
+import { CalendarCheck, Clock, Loader2, MessageSquareText, ShieldCheck } from "lucide-react";
+import { DEMO_ACCOUNTS, DEMO_PASSWORD } from "../demoAccounts";
+import { SHOW_DEMO_LOGINS } from "../config";
+import { api, setToken } from "../lib/api";
+import { useClinic } from "../lib/clinic";
+import type { User } from "../types";
 import { DoctorDot, Logo } from "./ui";
 
-function shortName(u: (typeof USERS)[number]): string {
-  if (u.role === "reception") return "Reception";
-  const parts = u.name.split(" ");
-  return u.role === "doctor" ? parts.slice(0, 2).join(" ") : parts[0];
-}
-
-export function Login() {
-  useDb();
+export function Login({ onLogin }: { onLogin: (u: User) => void }) {
+  const { clinic } = useClinic();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  function attempt(e: string, p: string) {
+  async function attempt(e: string, p: string) {
     setBusy(true);
     setError("");
-    window.setTimeout(() => {
-      const r = login(e, p);
-      if (!r.ok) setError(r.error);
+    try {
+      const r = await api.login(e.trim().toLowerCase(), p);
+      setToken(r.token);
+      onLogin(r.user);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not log in.");
       setBusy(false);
-    }, 350);
+    }
   }
 
   function submit(ev: FormEvent) {
     ev.preventDefault();
-    attempt(email, password);
+    void attempt(email, password);
   }
 
-  const groups: { label: string; users: typeof USERS }[] = [
-    { label: "Reception", users: USERS.filter((u) => u.role === "reception") },
-    { label: "Patients", users: USERS.filter((u) => u.role === "patient") },
-    { label: "Doctors (bonus screen)", users: USERS.filter((u) => u.role === "doctor") },
-  ];
+  const groups = Array.from(new Set(DEMO_ACCOUNTS.map((a) => a.group)));
 
   return (
     <div className="login-page">
@@ -48,33 +41,34 @@ export function Login() {
           <div className="hero-brand">
             <Logo size={44} />
             <div>
-              <h1>{CLINIC_NAME}</h1>
-              <p>{CLINIC_CITY}</p>
+              <h1>{clinic.name}</h1>
+              <p>{clinic.city}</p>
             </div>
           </div>
-          <h2 className="hero-title">Book, move or cancel appointments just by chatting.</h2>
+          <img className="hero-photo" src="/clinic-consultation.png" alt="A doctor going through an appointment schedule with a patient" />
+          <h2 className="hero-title">See your doctor without the phone calls.</h2>
           <ul className="hero-points">
             <li>
-              <Sparkles size={18} /> Tell the assistant what you need in plain words, in English or Roman Urdu.
+              <MessageSquareText size={18} /> Write to us the way you would text a friend, in English or Roman Urdu.
             </li>
             <li>
-              <ShieldCheck size={18} /> You always confirm before anything changes.
+              <ShieldCheck size={18} /> Nothing is booked, moved or cancelled until you say yes.
             </li>
             <li>
-              <CalendarCheck size={18} /> Reception sees every change instantly.
+              <CalendarCheck size={18} /> Reception sees every change as it happens.
             </li>
             <li>
-              <Clock size={18} /> Clinic date: {fmtMedium(CLINIC_TODAY)}
+              <Clock size={18} /> {clinic.banner}
             </li>
           </ul>
           <div className="hero-doctors">
-            {DOCTORS.map((d) => (
+            {clinic.doctors.map((d) => (
               <div key={d.id} className="hero-doctor">
                 <DoctorDot doctorId={d.id} />
                 <div>
                   <strong>{d.name}</strong>
                   <span>
-                    {d.speciality} · {availabilitySummary(d.id)}
+                    {d.speciality} · {d.workingDays} {d.hours}
                   </span>
                 </div>
               </div>
@@ -86,7 +80,7 @@ export function Login() {
       <section className="login-panel">
         <form className="login-card" onSubmit={submit}>
           <h2>Welcome back</h2>
-          <p className="muted">Log in with one of the demo accounts.</p>
+          <p className="muted">Log in with your clinic account.</p>
 
           <label className="field">
             <span>Email</span>
@@ -120,32 +114,36 @@ export function Login() {
             {busy ? "Logging in…" : "Log in"}
           </button>
 
-          <div className="demo-accounts">
-            <div className="demo-title">Demo accounts · password <code>Demo123!</code></div>
-            {groups.map((g) => (
-              <div key={g.label} className="demo-group">
-                <span className="demo-label">{g.label}</span>
-                <div className="demo-buttons">
-                  {g.users.map((u) => (
-                    <button
-                      key={u.id}
-                      type="button"
-                      className="demo-btn"
-                      disabled={busy}
-                      onClick={() => {
-                        setEmail(u.email);
-                        setPassword(u.password);
-                        attempt(u.email, u.password);
-                      }}
-                      title={u.email}
-                    >
-                      {shortName(u)}
-                    </button>
-                  ))}
-                </div>
+          {SHOW_DEMO_LOGINS && (
+            <div className="demo-accounts">
+              <div className="demo-title">
+                Demo accounts · password <code>{DEMO_PASSWORD}</code>
               </div>
-            ))}
-          </div>
+              {groups.map((g) => (
+                <div key={g} className="demo-group">
+                  <span className="demo-label">{g}</span>
+                  <div className="demo-buttons">
+                    {DEMO_ACCOUNTS.filter((a) => a.group === g).map((a) => (
+                      <button
+                        key={a.email}
+                        type="button"
+                        className="demo-btn"
+                        disabled={busy}
+                        onClick={() => {
+                          setEmail(a.email);
+                          setPassword(DEMO_PASSWORD);
+                          void attempt(a.email, DEMO_PASSWORD);
+                        }}
+                        title={a.email}
+                      >
+                        {a.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </form>
       </section>
     </div>

@@ -1,55 +1,50 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Bell, BellRing, CalendarCheck, CalendarClock, CalendarDays, CalendarX2, CheckCheck, Clock, Trash2, X } from "lucide-react";
-import { CLINIC_TODAY } from "../config";
-import { fmtShort, fmtTimeStamp } from "../lib/dates";
-import {
-  clearNotifications,
-  markAllNotificationsRead,
-  markNotificationRead,
-  syncReminders,
-  useDb,
-} from "../lib/store";
-import type { AppNotification, NotificationKind, User } from "../types";
+import { Bell, BellRing, CalendarCheck, CalendarClock, CalendarX2, CheckCheck, Clock, Trash2, X } from "lucide-react";
+import { useClinic } from "../lib/clinic";
+import { fmtWhen } from "../lib/dates";
+import { useFeed } from "../lib/feed";
+import { buildNotices, loadMarks, saveMarks, type Notice, type NoticeKind } from "../lib/notices";
+import type { User } from "../types";
 
-const kindIcon: Record<NotificationKind, JSX.Element> = {
+const kindIcon: Record<NoticeKind, JSX.Element> = {
   BOOKED: <CalendarCheck size={18} />,
   RESCHEDULED: <CalendarClock size={18} />,
   CANCELLED: <CalendarX2 size={18} />,
   REMINDER: <Clock size={18} />,
-  AVAILABILITY: <CalendarDays size={18} />,
 };
 
 export function NotificationBell({ user }: { user: User }) {
-  const db = useDb();
+  const { appointments } = useFeed();
+  const { clinic } = useClinic();
   const [open, setOpen] = useState(false);
-  const [toast, setToast] = useState<AppNotification | null>(null);
+  const [marks, setMarks] = useState(() => loadMarks(user.id));
+  const [toast, setToast] = useState<Notice | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
-  const seen = useRef<Set<number> | null>(null);
+  const seen = useRef<Set<string> | null>(null);
 
-  const mine = useMemo(
-    () => db.notifications.filter((n) => n.userId === user.id).sort((a, b) => b.ts - a.ts || b.id - a.id),
-    [db.notifications, user.id],
-  );
-  const unread = mine.filter((n) => !n.read).length;
+  const all = useMemo(() => buildNotices(user, appointments, clinic), [user, appointments, clinic]);
+  const mine = useMemo(() => all.filter((n) => !marks.cleared.includes(n.id)), [all, marks.cleared]);
+  const isRead = (id: string) => marks.read.includes(id);
+  const unread = mine.filter((n) => !isRead(n.id)).length;
 
-  // patients: keep appointment reminders in sync with their bookings
-  useEffect(() => {
-    if (user.role === "patient") syncReminders(user.id);
-  }, [user.id, user.role, db.appointments]);
+  function update(next: typeof marks) {
+    setMarks(next);
+    saveMarks(user.id, next);
+  }
 
   // pop a toast when a new (non-reminder) notification arrives while the page is open
   useEffect(() => {
     if (seen.current === null) {
-      seen.current = new Set(mine.map((n) => n.id));
+      if (appointments.length || all.length) seen.current = new Set(all.map((n) => n.id));
       return;
     }
-    const fresh = mine.filter((n) => !seen.current!.has(n.id));
+    const fresh = all.filter((n) => !seen.current!.has(n.id));
     fresh.forEach((n) => seen.current!.add(n.id));
     const latest = fresh.find((n) => n.kind !== "REMINDER");
-    // patients already get an on-screen success message for their own actions
-    if (latest && user.role !== "patient") setToast(latest);
-  }, [mine, user.role]);
+    // patients already see an on-screen confirmation for their own actions
+    if (latest && user.role !== "PATIENT") setToast(latest);
+  }, [all, appointments.length, user.role]);
 
   useEffect(() => {
     if (!toast) return;
@@ -73,9 +68,9 @@ export function NotificationBell({ user }: { user: User }) {
   }, [open]);
 
   const subtitle =
-    user.role === "patient"
+    user.role === "PATIENT"
       ? "Appointment reminders and confirmations"
-      : user.role === "doctor"
+      : user.role === "DOCTOR"
         ? "Patients booking, moving or cancelling"
         : "All booking changes";
 
@@ -100,10 +95,20 @@ export function NotificationBell({ user }: { user: User }) {
               <div className="muted small">{subtitle}</div>
             </div>
             <div className="bell-actions">
-              <button className="icon-btn" title="Mark all as read" onClick={() => markAllNotificationsRead(user.id)} disabled={!unread}>
+              <button
+                className="icon-btn"
+                title="Mark all as read"
+                onClick={() => update({ ...marks, read: Array.from(new Set([...marks.read, ...mine.map((n) => n.id)])) })}
+                disabled={!unread}
+              >
                 <CheckCheck size={16} />
               </button>
-              <button className="icon-btn" title="Clear all" onClick={() => clearNotifications(user.id)} disabled={!mine.length}>
+              <button
+                className="icon-btn"
+                title="Clear all"
+                onClick={() => update({ ...marks, cleared: Array.from(new Set([...marks.cleared, ...mine.map((n) => n.id)])) })}
+                disabled={!mine.length}
+              >
                 <Trash2 size={16} />
               </button>
             </div>
@@ -117,17 +122,20 @@ export function NotificationBell({ user }: { user: User }) {
             <ul className="bell-list">
               {mine.map((n) => (
                 <li key={n.id}>
-                  <button className={`notif ${n.read ? "" : "unread"} kind-${n.kind.toLowerCase()}`} onClick={() => markNotificationRead(n.id)}>
+                  <button
+                    className={`notif ${isRead(n.id) ? "" : "unread"} kind-${n.kind.toLowerCase()}`}
+                    onClick={() => !isRead(n.id) && update({ ...marks, read: [...marks.read, n.id] })}
+                  >
                     <span className="notif-icon">{kindIcon[n.kind]}</span>
                     <span className="notif-text">
                       <strong>{n.title}</strong>
                       <span>{n.body}</span>
                       <em>
-                        {n.kind === "REMINDER" ? "Clinic date " : ""}
-                        {fmtShort(CLINIC_TODAY)}, {fmtTimeStamp(new Date(n.ts).toISOString())}
+                        {n.kind === "REMINDER" ? "Clinic time " : ""}
+                        {fmtWhen(n.when)}
                       </em>
                     </span>
-                    {!n.read && <span className="notif-dot" aria-label="unread" />}
+                    {!isRead(n.id) && <span className="notif-dot" aria-label="unread" />}
                   </button>
                 </li>
               ))}

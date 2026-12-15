@@ -118,3 +118,33 @@ export function fmtTimeStamp(iso: string): string {
   const d = new Date(iso);
   return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
+
+// ---- helpers for API timestamps such as "2026-12-17T11:00:00+05:00" (already in clinic local time) ----
+
+/** "2026-12-17T11:00:00+05:00" -> "2026-12-17T11:00" */
+export function localStart(iso: string): string {
+  return iso.slice(0, 16);
+}
+
+export function isoDate(iso: string): string {
+  return iso.slice(0, 10);
+}
+
+export function isoTime(iso: string): string {
+  return iso.slice(11, 16);
+}
+
+/** "Thursday 17 December 2026 at 11:00" */
+export function fmtIsoLong(iso: string): string {
+  return fmtStartLong(localStart(iso));
+}
+
+/** "Thu 17 Dec, 11:00" */
+export function fmtIsoShort(iso: string): string {
+  return fmtStartShort(localStart(iso));
+}
+
+/** "Tue 15 Dec, 11:42" for a created-at style timestamp */
+export function fmtWhen(iso: string): string {
+  return `${fmtShort(isoDate(iso))}, ${isoTime(iso)}`;
+}

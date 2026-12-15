@@ -1,14 +1,15 @@
-// Single place where the demo "today" lives. Organizers can change it with
-// VITE_CLINIC_TODAY / VITE_CLINIC_NOW_TIME (see .env.example); nothing else reads a date.
+// Build-time settings only. Nothing about the clinic itself (name, doctors, hours, today's date,
+// appointments) lives in the frontend: all of that is loaded from the API.
 const env = import.meta.env as Record<string, string | undefined>;
 
-export const CLINIC_TODAY = env.VITE_CLINIC_TODAY || "2026-12-15"; // Tue 15 December 2026
-export const CLINIC_NOW_TIME = env.VITE_CLINIC_NOW_TIME || "09:00"; // Asia/Karachi
+/** Base URL of the ShifaCare API, e.g. https://your-api.up.railway.app (no trailing slash needed). */
+export const API_URL = (env.VITE_API_URL ?? "").trim().replace(/\/+$/, "");
 
-export const SLOT_MINUTES = 30;
-export const CLINIC_NAME = "ShifaCare Family Clinic";
-export const CLINIC_CITY = "Islamabad";
-export const EMERGENCY_NUMBER = "1122";
+/** How often screens refresh from the API (milliseconds). */
+export const POLL_MS = Number(env.VITE_POLL_MS) || 6000;
 
-/** Patients get a reminder notification for appointments within this many days. */
-export const REMINDER_DAYS = 3;
+/** Patients get a reminder notification for appointments within this many days of the clinic date. */
+export const REMINDER_DAYS = Number(env.VITE_REMINDER_DAYS) || 3;
+
+/** Shows the one-click demo account buttons on the login page (set to "false" to hide them). */
+export const SHOW_DEMO_LOGINS = env.VITE_SHOW_DEMO_LOGINS !== "false";

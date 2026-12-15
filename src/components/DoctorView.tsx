@@ -1,126 +1,98 @@
-import { useEffect, useState } from "react";
-import { Bell, CalendarCheck, CalendarClock, CalendarX, CheckCircle2, History, Trash2 } from "lucide-react";
-import { CLINIC_TODAY } from "../config";
-import { doctorById, userById } from "../data/seed";
-import { fmtLong, splitStart } from "../lib/dates";
-import { availabilitySummary } from "../lib/schedule";
-import { useDb } from "../lib/store";
-import type { Appointment, User } from "../types";
-import { CancelModal } from "./AppointmentModals";
-import { AvailabilityEditor } from "./AvailabilityEditor";
+import { useState } from "react";
+import { Bell, CalendarCheck, CalendarX, Clock, History, Loader2 } from "lucide-react";
+import { useClinic } from "../lib/clinic";
+import { fmtLong, fmtWhen, isoDate } from "../lib/dates";
+import { useFeed } from "../lib/feed";
+import type { Appointment, HistoryEntry, User } from "../types";
 import { DaySchedule } from "./DaySchedule";
 import { describeChange } from "./ReceptionView";
 import { Card, Empty } from "./ui";
 
 export function DoctorView({ user }: { user: User }) {
-  const db = useDb();
-  const [tab, setTab] = useState<"schedule" | "availability">("schedule");
-  const [date, setDate] = useState(CLINIC_TODAY);
-  const [cancelling, setCancelling] = useState<Appointment | null>(null);
-  const [notice, setNotice] = useState("");
-  const doc = doctorById(user.doctorId!);
-  const upcoming = db.appointments
-    .filter((a) => a.doctorId === doc.id && a.status === "BOOKED")
-    .sort((a, b) => (a.start < b.start ? -1 : 1));
-  const myIds = new Set(db.appointments.filter((a) => a.doctorId === doc.id).map((a) => a.id));
-  const recent = db.changelog.filter((c) => myIds.has(c.appointmentId)).reverse().slice(0, 10);
+  const { appointments, loading, error } = useFeed();
+  const { clinic, doctorByName } = useClinic();
+  const [date, setDate] = useState(clinic.clinicDate);
+  const doc = doctorByName(user.name);
 
-  useEffect(() => {
-    if (!notice) return;
-    const t = window.setTimeout(() => setNotice(""), 6000);
-    return () => window.clearTimeout(t);
-  }, [notice]);
+  const upcoming = appointments.filter((a) => a.status === "BOOKED").sort((a, b) => (a.startAt < b.startAt ? -1 : 1));
+  const recent: { a: Appointment; h: HistoryEntry }[] = appointments
+    .flatMap((a) => a.history.map((h) => ({ a, h })))
+    .sort((x, y) => (x.h.createdAt < y.h.createdAt ? 1 : -1))
+    .slice(0, 10);
 
   return (
     <div className="reception">
       <div className="page-head">
         <div>
-          <h1>{doc.name}</h1>
-          <p className="muted">
-            {doc.speciality} · {availabilitySummary(doc.id)}
-          </p>
-        </div>
-        <div className="seg">
-          <button className={tab === "schedule" ? "active" : ""} onClick={() => setTab("schedule")}>
-            <CalendarCheck size={15} /> Schedule
-          </button>
-          <button className={tab === "availability" ? "active" : ""} onClick={() => setTab("availability")}>
-            <CalendarClock size={15} /> My availability
-          </button>
+          <h1>{user.name}</h1>
+          <p className="muted">{doc ? `${doc.speciality} · ${doc.workingDays} · ${doc.hours}` : "Doctor"}</p>
         </div>
       </div>
-
-      {notice && (
-        <div className="alert alert-success" role="status">
-          <CheckCircle2 size={16} /> {notice}
+      {error && (
+        <div className="alert alert-error" role="alert">
+          {error}
         </div>
       )}
-
-      {tab === "availability" ? (
-        <AvailabilityEditor doctorId={doc.id} />
-      ) : (
-        <div className="reception-grid">
-          <Card title="Day schedule" icon={<CalendarCheck size={18} />}>
-            <DaySchedule date={date} onDateChange={setDate} appointments={db.appointments} doctorIds={[doc.id]} />
+      <div className="reception-grid">
+        <Card title="Day schedule" icon={<CalendarCheck size={18} />}>
+          <DaySchedule date={date} onDateChange={setDate} appointments={appointments} doctorIds={doc ? [doc.id] : undefined} />
+        </Card>
+        <div className="reception-side">
+          <Card title="Upcoming appointments" icon={<CalendarCheck size={18} />}>
+            {loading ? (
+              <Empty icon={<Loader2 size={24} className="spin" />}>Loading…</Empty>
+            ) : upcoming.length === 0 ? (
+              <Empty icon={<CalendarX size={26} />}>No upcoming appointments.</Empty>
+            ) : (
+              <ul className="activity">
+                {upcoming.map((a) => (
+                  <li key={a.id}>
+                    <span className="act act-booked">{a.timeLabel}</span>
+                    <div>
+                      <strong>{a.patientLabel}</strong>
+                      <div className="small">{fmtLong(isoDate(a.startAt))}</div>
+                      {a.reason && <div className="muted small">{a.reason}</div>}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
           </Card>
-          <div className="reception-side">
-            <Card title="Upcoming appointments" icon={<CalendarCheck size={18} />}>
-              {upcoming.length === 0 ? (
-                <Empty icon={<CalendarX size={26} />}>No upcoming appointments.</Empty>
-              ) : (
-                <ul className="activity">
-                  {upcoming.map((a) => (
-                    <li key={a.id}>
-                      <span className="act act-booked">{splitStart(a.start).time}</span>
-                      <div className="grow-col">
-                        <strong>{userById(a.patientId)?.name}</strong>
-                        {a.walkIn && <span className="walkin-pill">Walk-in</span>}
-                        <div className="small">{fmtLong(splitStart(a.start).date)}</div>
-                        <div className="muted small">{a.reason}</div>
-                      </div>
-                      <button className="mini-btn danger" onClick={() => setCancelling(a)} aria-label={`Cancel appointment with ${userById(a.patientId)?.name}`}>
-                        <Trash2 size={13} /> Cancel
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
+          <Card title="Recent patient changes" icon={<History size={18} />}>
+            {recent.length === 0 ? (
+              <Empty icon={<Bell size={26} />}>Nothing yet. When a patient books, moves or cancels, it shows here and in your bell.</Empty>
+            ) : (
+              <ul className="activity">
+                {recent.map(({ a, h }) => (
+                  <li key={h.id}>
+                    <span className={`act act-${h.action.toLowerCase()}`}>{h.action.toLowerCase()}</span>
+                    <div>
+                      <strong>{a.patientName}</strong>
+                      <div className="small">{describeChange(h)}</div>
+                      <div className="muted small">{fmtWhen(h.createdAt)}</div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+          {doc && (
+            <Card title="My working hours" icon={<Clock size={18} />}>
+              <ul className="hours-list">
+                {doc.schedule.map((s) => (
+                  <li key={s.dayOfWeek}>
+                    <strong>{s.day}</strong>
+                    <span>
+                      {s.start}–{s.end}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <p className="fineprint">Last bookable slot starts at {doc.lastSlot}. Hours are managed by the clinic.</p>
             </Card>
-            <Card title="Recent patient changes" icon={<History size={18} />}>
-              {recent.length === 0 ? (
-                <Empty icon={<Bell size={26} />}>Nothing yet. When a patient books, moves or cancels, it shows here and in your bell.</Empty>
-              ) : (
-                <ul className="activity">
-                  {recent.map((c) => {
-                    const a = db.appointments.find((x) => x.id === c.appointmentId);
-                    return (
-                      <li key={c.id}>
-                        <span className={`act act-${c.action.toLowerCase()}`}>{c.action.toLowerCase()}</span>
-                        <div>
-                          <strong>{a ? userById(a.patientId)?.name : "Patient"}</strong>
-                          <div className="small">{describeChange(c)}</div>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </Card>
-          </div>
+          )}
         </div>
-      )}
-
-      {cancelling && (
-        <CancelModal
-          actorId={user.id}
-          appointment={cancelling}
-          onClose={() => setCancelling(null)}
-          onDone={(m) => {
-            setCancelling(null);
-            setNotice(m);
-          }}
-        />
-      )}
+      </div>
     </div>
   );
 }
