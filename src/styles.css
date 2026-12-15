@@ -2558,11 +2558,12 @@ code {
   gap: 8px;
 }
 .hours-editor li {
-  display: grid;
-  grid-template-columns: 150px 1fr;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  padding: 8px 12px;
+  justify-content: space-between;
+  gap: 6px 8px;
+  padding: 8px 10px;
   border-radius: 10px;
   background: var(--accent-soft, #e3f2ef);
 }
@@ -2570,15 +2571,17 @@ code {
   background: #f1f5f4;
 }
 .hours-editor .field-error {
-  grid-column: 2;
+  flex-basis: 100%;
+  text-align: right;
 }
 .time-pair {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  font-size: 13px;
 }
 .time-pair select {
-  padding: 6px 8px;
+  padding: 5px 4px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: #fff;
@@ -2598,10 +2601,7 @@ code {
   .form-grid {
     grid-template-columns: 1fr;
   }
-  .hours-editor li {
-    grid-template-columns: 1fr;
-  }
-  .hours-editor .field-error {
-    grid-column: 1;
-  }
+}
+.slots-card .slot-day {
+  margin-bottom: 12px;
 }

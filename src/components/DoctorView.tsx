@@ -34,12 +34,14 @@ export function DoctorView({ user }: { user: User }) {
           {error}
         </div>
       )}
+      <DoctorAvailability>
+        {({ hours, times }) => (
       <div className="reception-grid">
         <div className="reception-side">
           <Card title="Day schedule" icon={<CalendarCheck size={18} />}>
             <DaySchedule date={date} onDateChange={setDate} appointments={appointments} doctorIds={doc ? [doc.id] : undefined} />
           </Card>
-          <DoctorAvailability />
+          {times}
         </div>
         <div className="reception-side">
           <Card title="Upcoming appointments" icon={<CalendarCheck size={18} />}>
@@ -80,8 +82,11 @@ export function DoctorView({ user }: { user: User }) {
               </ul>
             )}
           </Card>
+          {hours}
         </div>
       </div>
+        )}
+      </DoctorAvailability>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { CalendarOff, CheckCircle2, Clock, Loader2, Lock, LockOpen, Save } from "lucide-react";
 import { api } from "../lib/api";
 import { useClinic } from "../lib/clinic";
@@ -42,7 +42,7 @@ function groupByDay(list: Offer[]): [string, Offer[]][] {
 }
 
 /** Doctor tools: edit the week's hours, and close or reopen single free slots. All data comes from the API. */
-export function DoctorAvailability() {
+export function DoctorAvailability({ children }: { children: (cards: { hours: ReactNode; times: ReactNode }) => ReactNode }) {
   const { reload } = useClinic();
   const [data, setData] = useState<Availability | null>(null);
   const [rows, setRows] = useState<Rows>({});
@@ -131,8 +131,10 @@ export function DoctorAvailability() {
   }
 
   if (!data) {
-    return (
-      <Card title="My availability" icon={<Clock size={18} />}>
+    return children({
+      times: null,
+      hours: (
+      <Card title="My weekly hours" icon={<Clock size={18} />}>
         {loadError ? (
           <div className="alert alert-error" role="alert">
             {loadError}{" "}
@@ -147,15 +149,15 @@ export function DoctorAvailability() {
           </div>
         )}
       </Card>
-    );
+      ),
+    });
   }
 
   const freeDays = groupByDay(data.free);
   const closedDays = groupByDay(data.closed);
 
-  return (
-    <>
-      <Card title="My weekly hours" icon={<Clock size={18} />}>
+  const hours = (
+      <Card title="My weekly hours" icon={<Clock size={18} />} className="hours-card">
         <p className="muted small hint">Tick the days you work and set the hours. Patients and the booking assistant only see times inside these hours. Saturday and Sunday stay closed.</p>
         <ul className="hours-editor">
           {WEEKDAYS.map((w) => {
@@ -205,7 +207,9 @@ export function DoctorAvailability() {
           {saving ? "Saving…" : dirty ? "Save hours" : "Hours are up to date"}
         </button>
       </Card>
+  );
 
+  const times = (
       <Card title="Close or reopen a time" icon={<CalendarOff size={18} />} className="slots-card">
         <p className="muted small hint">Close a free time when you can't take patients, for example a meeting. A time that already has a patient can't be closed.</p>
         {slotMsg && (
@@ -252,6 +256,7 @@ export function DoctorAvailability() {
           ))
         )}
       </Card>
-    </>
   );
+
+  return children({ hours, times });
 }
