@@ -30,12 +30,22 @@ the patient presses Confirm.
 - **Notification bell** for patients, doctors and reception:
   - Patients get appointment **reminders** (today / within 3 days) plus confirmations of every change.
   - Doctors (and reception) are notified when a patient books, reschedules or cancels.
-- **Reception:** all appointments (table + day schedule per doctor), filters by doctor / date / status / patient,
-  per-appointment **change history**, recent-changes feed, **Reset demo data** button.
-- **Doctors** (bonus screen): own day schedule, upcoming appointments and recent patient changes.
-- Business rules: 30-minute slots, Mon–Fri only, per-doctor days and hours, last slot starts 30 min before closing,
-  no past slots, one booking per doctor per start time (re-checked against the saved data on every write).
-
+- **Reception:**
+  - all appointments (list + day schedule per doctor) with filters by doctor / date / status / patient and a per-appointment change history;
+  - **New patient** (name, phone, optional email = login) and a **Patients** tab;
+  - **New appointment** for any patient with any doctor, including **walk-ins** (today only, "Next free slot" shortcut);
+  - **Move / Cancel** any appointment on the patient's behalf;
+  - **History** tab: the full log of every booking, move and cancellation (when, who did it, old to new time, walk-in flag);
+  - recent-changes feed and the **Reset demo data** button.
+- **Doctors:** day schedule, upcoming appointments (can cancel), recent patient changes, and **My availability**:
+  - working days and start/end hours for each weekday (30-minute grid);
+  - one-off **days off** with a reason;
+  - patients, reception and the assistant can only book inside this availability. A change that would strand
+    existing bookings is refused and lists the affected patients. Reception is notified of every change.
+- Business rules (one rules engine for the assistant, the booking forms and reception):
+  30-minute slots, per-doctor availability, days off, no past slots, **no double booking of a doctor** and
+  **no patient with two appointments at the same time** (even with different doctors), re-checked against the saved
+  data on every write. Patients can only change their own bookings.
 ## Setup and run
 
 ```bash

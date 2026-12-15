@@ -1,4 +1,4 @@
-import type { Appointment, DbState, Doctor, User } from "../types";
+import type { Appointment, DaySetting, DbState, Doctor, User } from "../types";
 
 export const DOCTORS: Doctor[] = [
   {
@@ -52,12 +52,30 @@ export function seedAppointments(): Appointment[] {
   ];
 }
 
+/** The clinic's starting weekly schedule for every doctor (index 0 = Sunday). */
+export function defaultAvailability(): Record<string, DaySetting[]> {
+  const out: Record<string, DaySetting[]> = {};
+  for (const d of DOCTORS) {
+    out[d.id] = Array.from({ length: 7 }, (_, wd) => ({
+      enabled: d.days.includes(wd),
+      start: d.startTime,
+      end: d.endTime,
+    }));
+  }
+  return out;
+}
+
 export function seedState(prev?: Pick<DbState, "simulateAiFailure">): DbState {
   return {
     appointments: seedAppointments(),
     changelog: [],
     chats: {},
     notifications: [],
+    availability: defaultAvailability(),
+    daysOff: [],
+    patients: [],
+    nextPatientId: 1,
+    nextDayOffId: 1,
     nextAppointmentId: 4,
     nextLogId: 1,
     nextNotificationId: 1,
@@ -65,8 +83,22 @@ export function seedState(prev?: Pick<DbState, "simulateAiFailure">): DbState {
   };
 }
 
+// Patients added by reception live in the saved data; the store registers them here so lookups work everywhere.
+let extraUsers: User[] = [];
+export function registerPatients(list: User[]) {
+  extraUsers = list;
+}
+
+export function allUsers(): User[] {
+  return [...USERS, ...extraUsers];
+}
+
+export function allPatients(): User[] {
+  return allUsers().filter((u) => u.role === "patient");
+}
+
 export function userById(id: string): User | undefined {
-  return USERS.find((u) => u.id === id);
+  return allUsers().find((u) => u.id === id);
 }
 
 export function doctorById(id: string): Doctor {

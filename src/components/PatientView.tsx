@@ -1,13 +1,15 @@
 import { useState } from "react";
 import { CalendarClock, MessageCircle, Stethoscope } from "lucide-react";
 import { DOCTORS } from "../data/seed";
-import { workingDaysLabel } from "../lib/schedule";
+import { availabilitySummary } from "../lib/schedule";
+import { useDb } from "../lib/store";
 import type { User } from "../types";
 import { ChatPanel } from "./ChatPanel";
 import { MyAppointments } from "./MyAppointments";
 import { Card, DoctorDot } from "./ui";
 
 export function PatientView({ user }: { user: User }) {
+  useDb(); // re-render when a doctor changes their availability
   const [tab, setTab] = useState<"chat" | "appointments">("chat");
 
   return (
@@ -36,7 +38,7 @@ export function PatientView({ user }: { user: User }) {
                   <strong>{d.name}</strong>
                   <span>{d.speciality}</span>
                   <span className="muted">
-                    {workingDaysLabel(d.id)} · {d.startTime}–{d.endTime}
+                    {availabilitySummary(d.id)}
                   </span>
                 </div>
               </li>

@@ -7,6 +7,9 @@ export interface User {
   name: string;
   role: Role;
   doctorId?: string;
+  phone?: string;
+  /** true for patients added by reception (they may have no login) */
+  createdByReception?: boolean;
 }
 
 export interface Doctor {
@@ -29,6 +32,8 @@ export interface Appointment {
   start: string; // YYYY-MM-DDTHH:mm
   status: AppointmentStatus;
   reason: string;
+  /** added by reception for a patient who walked in */
+  walkIn?: boolean;
 }
 
 export type ChangeAction = "BOOKED" | "RESCHEDULED" | "CANCELLED";
@@ -39,7 +44,8 @@ export interface ChangeLogEntry {
   action: ChangeAction;
   oldStart?: string;
   newStart?: string;
-  by: string; // "patient" | "reception" | "system"
+  by: string; // "patient" | "reception" | "doctor" | "system"
+  walkIn?: boolean;
   byName: string;
   time: string; // clinic time label e.g. "2026-12-15 09:04"
 }
@@ -91,7 +97,22 @@ export interface ChatState {
   context: ChatContext;
 }
 
-export type NotificationKind = "BOOKED" | "RESCHEDULED" | "CANCELLED" | "REMINDER";
+export type NotificationKind = "BOOKED" | "RESCHEDULED" | "CANCELLED" | "REMINDER" | "AVAILABILITY";
+
+/** One weekday of a doctor's weekly schedule. */
+export interface DaySetting {
+  enabled: boolean;
+  start: string; // HH:mm on the 30-minute grid
+  end: string;
+}
+
+/** A specific date a doctor is unavailable (leave, conference...). */
+export interface DayOff {
+  id: number;
+  doctorId: string;
+  date: string;
+  reason: string;
+}
 
 export interface AppNotification {
   id: number;
@@ -110,6 +131,13 @@ export interface DbState {
   changelog: ChangeLogEntry[];
   chats: Record<string, ChatState>;
   notifications: AppNotification[];
+  /** weekly availability per doctor; index 0 = Sunday ... 6 = Saturday */
+  availability: Record<string, DaySetting[]>;
+  daysOff: DayOff[];
+  /** patients added by reception */
+  patients: User[];
+  nextPatientId: number;
+  nextDayOffId: number;
   nextAppointmentId: number;
   nextLogId: number;
   nextNotificationId: number;

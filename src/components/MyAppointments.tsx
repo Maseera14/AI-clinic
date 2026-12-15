@@ -124,11 +124,11 @@ export function MyAppointments({ patientId }: { patientId: string }) {
         </div>
       )}
 
-      {modal?.type === "book" && <BookingModal patientId={patientId} onClose={() => setModal(null)} onDone={done} />}
+      {modal?.type === "book" && <BookingModal actorId={patientId} patientId={patientId} onClose={() => setModal(null)} onDone={done} />}
       {modal?.type === "reschedule" && (
-        <BookingModal patientId={patientId} appointment={modal.appt} onClose={() => setModal(null)} onDone={done} />
+        <BookingModal actorId={patientId} patientId={patientId} appointment={modal.appt} onClose={() => setModal(null)} onDone={done} />
       )}
-      {modal?.type === "cancel" && <CancelModal patientId={patientId} appointment={modal.appt} onClose={() => setModal(null)} onDone={done} />}
+      {modal?.type === "cancel" && <CancelModal actorId={patientId} appointment={modal.appt} onClose={() => setModal(null)} onDone={done} />}
     </Card>
   );
 }

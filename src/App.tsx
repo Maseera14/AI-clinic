@@ -1,5 +1,5 @@
-import { USERS } from "./data/seed";
-import { useSessionUserId } from "./lib/store";
+import { userById } from "./data/seed";
+import { useDb, useSessionUserId } from "./lib/store";
 import { Header } from "./components/Header";
 import { Login } from "./components/Login";
 import { PatientView } from "./components/PatientView";
@@ -8,7 +8,8 @@ import { DoctorView } from "./components/DoctorView";
 
 export default function App() {
   const userId = useSessionUserId();
-  const user = USERS.find((u) => u.id === userId);
+  useDb(); // patients added by reception live in the saved data
+  const user = userId ? userById(userId) : undefined;
 
   if (!user) return <Login />;
 

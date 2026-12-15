@@ -2,7 +2,7 @@
 // so data survives refreshes and is shared between tabs (reception sees patient changes live).
 import { useSyncExternalStore } from "react";
 import { CLINIC_TODAY, REMINDER_DAYS } from "../config";
-import { doctorById, seedState, userById, USERS } from "../data/seed";
+import { allUsers, doctorById, registerPatients, seedState, userById, USERS } from "../data/seed";
 import type {
   AppNotification,
   Appointment,
@@ -10,12 +10,15 @@ import type {
   ChatContext,
   ChatMessage,
   ChatState,
+  DaySetting,
   DbState,
+  NotificationKind,
   Proposal,
   ProposalStatus,
+  User,
 } from "../types";
 import { diffDays, fmtLong, fmtStartLong, splitStart } from "./dates";
-import { validateSlot } from "./schedule";
+import { conflictingAppointments, setSchedule, validateSlot, validateWeek } from "./schedule";
 
 const DB_KEY = "shifacare.db.v1";
 const SESSION_KEY = "shifacare.session.v1";
@@ -31,7 +34,14 @@ function load(): DbState {
   return seedState();
 }
 
+/** Pushes data other modules read (availability, extra patients) whenever the saved data changes. */
+function publish(s: DbState) {
+  setSchedule(s.availability, s.daysOff);
+  registerPatients(s.patients);
+}
+
 let state: DbState = load();
+publish(state);
 const listeners = new Set<() => void>();
 
 let lastRaw: string | null = localStorage.getItem(DB_KEY);
@@ -47,6 +57,7 @@ function persist() {
 
 function commit(next: DbState) {
   state = next;
+  publish(state);
   persist();
   listeners.forEach((l) => l());
 }
@@ -55,6 +66,7 @@ window.addEventListener("storage", (e) => {
   if (e.key === DB_KEY) {
     lastRaw = e.newValue;
     state = load();
+    publish(state);
     listeners.forEach((l) => l());
   }
   if (e.key === SESSION_KEY) {
@@ -91,7 +103,7 @@ export function useSessionUserId(): string | null {
 
 export function login(email: string, password: string): { ok: true } | { ok: false; error: string } {
   const e = email.trim().toLowerCase();
-  const u = USERS.find((x) => x.email === e);
+  const u = allUsers().find((x) => x.email && x.email === e);
   if (!u || u.password !== password) return { ok: false, error: "Incorrect email or password." };
   localStorage.setItem(SESSION_KEY, u.id);
   sessionState = u.id;
@@ -110,9 +122,8 @@ export function logout() {
 export type ActionResult<T = Appointment> = { ok: true; value: T } | { ok: false; error: string; code?: string };
 
 function actorName(by: string): string {
-  if (by === "reception") return "reception";
   if (by === "system") return "system";
-  return "patient";
+  return userById(by)?.role ?? "patient"; // "reception" | "doctor" | "patient"
 }
 
 function addLog(
@@ -122,6 +133,7 @@ function addLog(
   by: string,
   oldStart?: string,
   newStart?: string,
+  walkIn?: boolean,
 ): DbState {
   const u = userById(by);
   return {
@@ -135,6 +147,7 @@ function addLog(
         action,
         oldStart,
         newStart,
+        walkIn: walkIn || undefined,
         by: actorName(by),
         byName: u?.name ?? by,
         time: new Date().toISOString(),
@@ -156,27 +169,35 @@ function addNotifications(
   const patientName = userById(appt.patientId)?.name ?? "A patient";
   const doc = doctorById(appt.doctorId);
   const doctorUser = USERS.find((u) => u.role === "doctor" && u.doctorId === appt.doctorId);
-  const byPatient = by === appt.patientId;
-  const who = byPatient ? patientName : "Reception";
+  const actorRole = actorName(by); // "patient" | "reception" | "doctor" | "system"
+  const who = actorRole === "patient" ? patientName : actorRole === "doctor" ? doc.name : "Reception";
+  const walk = appt.walkIn ? " (walk-in)" : "";
+  const byLabel = actorRole === "patient" ? "by patient" : `by ${who.toLowerCase() === "reception" ? "reception" : who}`;
   const newWhen = fmtStartLong(appt.start);
   const oldWhen = oldStart ? fmtStartLong(oldStart) : "";
+  // patients are told who changed their booking when it was not themselves
+  const patientTail = actorRole === "patient" ? "" : ` (changed ${byLabel})`;
 
   type Draft = { userId: string; title: string; body: string };
   const drafts: Draft[] = [];
 
   if (action === "BOOKED") {
-    drafts.push({ userId: appt.patientId, title: "Appointment booked", body: `You are booked with ${doc.name} on ${newWhen}.` });
-    if (doctorUser) drafts.push({ userId: doctorUser.id, title: "New appointment booked", body: `${who} booked ${newWhen} with you.` });
-    if (by !== "reception") drafts.push({ userId: "reception", title: "New appointment booked", body: `${patientName} booked ${doc.name} on ${newWhen}.` });
+    drafts.push({ userId: appt.patientId, title: "Appointment booked", body: `You are booked with ${doc.name} on ${newWhen}.${patientTail}` });
+    drafts.push({ userId: doctorUser?.id ?? "", title: `New appointment booked${walk}`, body: `${who} booked ${patientName} for ${newWhen} with you.` });
+    drafts.push({ userId: "reception", title: `New appointment booked${walk}`, body: `${patientName} booked ${doc.name} on ${newWhen} (${byLabel}).` });
   } else if (action === "RESCHEDULED") {
-    drafts.push({ userId: appt.patientId, title: "Appointment rescheduled", body: `Your appointment with ${doc.name} moved from ${oldWhen} to ${newWhen}.` });
-    if (doctorUser) drafts.push({ userId: doctorUser.id, title: "Appointment rescheduled", body: `${patientName}'s appointment moved from ${oldWhen} to ${newWhen}. The old slot is free again.` });
-    if (by !== "reception") drafts.push({ userId: "reception", title: "Appointment rescheduled", body: `${patientName} moved ${doc.short} from ${oldWhen} to ${newWhen} (by patient).` });
+    drafts.push({ userId: appt.patientId, title: "Appointment rescheduled", body: `Your appointment with ${doc.name} moved from ${oldWhen} to ${newWhen}.${patientTail}` });
+    drafts.push({ userId: doctorUser?.id ?? "", title: "Appointment rescheduled", body: `${patientName}'s appointment moved from ${oldWhen} to ${newWhen} (${byLabel}). The old slot is free again.` });
+    drafts.push({ userId: "reception", title: "Appointment rescheduled", body: `${patientName} moved ${doc.short} from ${oldWhen} to ${newWhen} (${byLabel}).` });
   } else {
-    drafts.push({ userId: appt.patientId, title: "Appointment cancelled", body: `Your appointment with ${doc.name} on ${oldWhen} was cancelled.` });
-    if (doctorUser) drafts.push({ userId: doctorUser.id, title: "Appointment cancelled", body: `${patientName} cancelled the appointment on ${oldWhen}. The slot is free again.` });
-    if (by !== "reception") drafts.push({ userId: "reception", title: "Appointment cancelled", body: `${patientName} cancelled ${doc.short} on ${oldWhen} (by patient).` });
+    drafts.push({ userId: appt.patientId, title: "Appointment cancelled", body: `Your appointment with ${doc.name} on ${oldWhen} was cancelled.${patientTail}` });
+    drafts.push({ userId: doctorUser?.id ?? "", title: "Appointment cancelled", body: `${patientName}'s appointment on ${oldWhen} was cancelled (${byLabel}). The slot is free again.` });
+    drafts.push({ userId: "reception", title: "Appointment cancelled", body: `${patientName}'s appointment with ${doc.short} on ${oldWhen} was cancelled (${byLabel}).` });
   }
+  // never notify the staff member who just did it themselves (patients still get their own confirmation)
+  const keep = drafts.filter((d) => d.userId && !(d.userId === by && actorRole !== "patient"));
+  drafts.length = 0;
+  drafts.push(...keep);
 
   let nextId = s.nextNotificationId;
   const created: AppNotification[] = drafts.map((d) => ({
@@ -198,8 +219,17 @@ function syncFromStorage() {
   if (raw !== null && raw !== lastRaw) {
     lastRaw = raw;
     state = load();
+    publish(state);
     listeners.forEach((l) => l());
   }
+}
+
+/** Patients may only touch their own bookings, doctors only bookings with them, reception anything. */
+function notAllowed(by: string, appt: { patientId: string; doctorId: string }): boolean {
+  const role = actorName(by);
+  if (role === "reception" || role === "system") return false;
+  if (role === "doctor") return userById(by)?.doctorId !== appt.doctorId;
+  return by !== appt.patientId;
 }
 
 export function bookAppointment(
@@ -208,10 +238,14 @@ export function bookAppointment(
   start: string,
   reason: string,
   by: string,
+  opts: { walkIn?: boolean } = {},
 ): ActionResult {
   syncFromStorage();
+  if (userById(patientId)?.role !== "patient") return { ok: false, error: "Unknown patient.", code: "NO_PATIENT" };
+  if (actorName(by) === "patient" && by !== patientId) return { ok: false, error: "You can only book for yourself.", code: "FORBIDDEN" };
   const { date, time } = splitStart(start);
-  const check = validateSlot(state.appointments, doctorId, date, time);
+  // doctor clash, availability, past dates AND a second appointment for the same patient at that time
+  const check = validateSlot(state.appointments, doctorId, date, time, undefined, patientId);
   if (!check.ok) return { ok: false, error: check.message, code: check.code };
   const appt: Appointment = {
     id: state.nextAppointmentId,
@@ -220,13 +254,14 @@ export function bookAppointment(
     start,
     status: "BOOKED",
     reason: reason || "Consultation",
+    ...(opts.walkIn ? { walkIn: true } : {}),
   };
   let next: DbState = {
     ...state,
     nextAppointmentId: state.nextAppointmentId + 1,
     appointments: [...state.appointments, appt],
   };
-  next = addLog(next, appt.id, "BOOKED", by, undefined, start);
+  next = addLog(next, appt.id, "BOOKED", by, undefined, start, opts.walkIn);
   next = addNotifications(next, "BOOKED", appt, by);
   commit(next);
   return { ok: true, value: appt };
@@ -236,15 +271,16 @@ export function rescheduleAppointment(appointmentId: number, newStart: string, b
   syncFromStorage();
   const appt = state.appointments.find((a) => a.id === appointmentId);
   if (!appt || appt.status !== "BOOKED") return { ok: false, error: "That appointment is no longer active.", code: "GONE" };
+  if (notAllowed(by, appt)) return { ok: false, error: "You can only change your own appointments.", code: "FORBIDDEN" };
   const { date, time } = splitStart(newStart);
-  const check = validateSlot(state.appointments, appt.doctorId, date, time, appt.id);
+  const check = validateSlot(state.appointments, appt.doctorId, date, time, appt.id, appt.patientId);
   if (!check.ok) return { ok: false, error: check.message, code: check.code };
   const updated = { ...appt, start: newStart };
   let next: DbState = {
     ...state,
     appointments: state.appointments.map((a) => (a.id === appt.id ? updated : a)),
   };
-  next = addLog(next, appt.id, "RESCHEDULED", by, appt.start, newStart);
+  next = addLog(next, appt.id, "RESCHEDULED", by, appt.start, newStart, appt.walkIn);
   next = addNotifications(next, "RESCHEDULED", updated, by, appt.start);
   commit(next);
   return { ok: true, value: updated };
@@ -254,15 +290,108 @@ export function cancelAppointment(appointmentId: number, by: string): ActionResu
   syncFromStorage();
   const appt = state.appointments.find((a) => a.id === appointmentId);
   if (!appt || appt.status !== "BOOKED") return { ok: false, error: "That appointment is no longer active.", code: "GONE" };
+  if (notAllowed(by, appt)) return { ok: false, error: "You can only change your own appointments.", code: "FORBIDDEN" };
   const updated: Appointment = { ...appt, status: "CANCELLED" };
   let next: DbState = {
     ...state,
     appointments: state.appointments.map((a) => (a.id === appt.id ? updated : a)),
   };
-  next = addLog(next, appt.id, "CANCELLED", by, appt.start, undefined);
+  next = addLog(next, appt.id, "CANCELLED", by, appt.start, undefined, appt.walkIn);
   next = addNotifications(next, "CANCELLED", updated, by, appt.start);
   commit(next);
   return { ok: true, value: updated };
+}
+
+// ---------- patients (added by reception) ----------
+
+export function addPatient(
+  input: { name: string; phone?: string; email?: string },
+  _by = "reception",
+): ActionResult<User> {
+  syncFromStorage();
+  const name = input.name.trim().replace(/\s+/g, " ");
+  const phone = (input.phone ?? "").trim();
+  const email = (input.email ?? "").trim().toLowerCase();
+  if (name.length < 2) return { ok: false, error: "Please enter the patient's full name." };
+  if (phone && !/^[+()\-\s\d]{7,20}$/.test(phone)) return { ok: false, error: "That phone number doesn't look right." };
+  if (email) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: "That email address doesn't look right." };
+    if (allUsers().some((u) => u.email === email)) return { ok: false, error: "A user with this email already exists." };
+  }
+  if (allUsers().some((u) => u.role === "patient" && u.name.toLowerCase() === name.toLowerCase() && (u.phone ?? "") === phone)) {
+    return { ok: false, error: "This patient is already registered (same name and phone)." };
+  }
+  const patient: User = {
+    id: `p${state.nextPatientId}`,
+    name,
+    email,
+    password: "Demo123!",
+    role: "patient",
+    phone: phone || undefined,
+    createdByReception: true,
+  };
+  commit({ ...state, patients: [...state.patients, patient], nextPatientId: state.nextPatientId + 1 });
+  return { ok: true, value: patient };
+}
+
+// ---------- doctor availability ----------
+
+function notifyReception(s: DbState, title: string, body: string, kind: NotificationKind = "AVAILABILITY"): DbState {
+  const n: AppNotification = { id: s.nextNotificationId, userId: "reception", kind, title, body, ts: Date.now(), read: false };
+  return { ...s, nextNotificationId: s.nextNotificationId + 1, notifications: [...s.notifications, n] };
+}
+
+export type AvailabilityResult =
+  | { ok: true }
+  | { ok: false; error: string; conflicts?: Appointment[] };
+
+/** Saves a doctor's weekly schedule. Refused if it would strand patients who already have bookings. */
+export function saveAvailability(doctorId: string, week: DaySetting[]): AvailabilityResult {
+  syncFromStorage();
+  const bad = validateWeek(week);
+  if (bad) return { ok: false, error: bad };
+  if (!week.some((d) => d.enabled)) return { ok: false, error: "Turn on at least one working day." };
+  const conflicts = conflictingAppointments(state.appointments, doctorId, week, state.daysOff);
+  if (conflicts.length) {
+    return {
+      ok: false,
+      error: `${conflicts.length} existing booking${conflicts.length > 1 ? "s" : ""} would no longer fit. Move or cancel ${conflicts.length > 1 ? "them" : "it"} first (reception can help), then save again.`,
+      conflicts,
+    };
+  }
+  let next: DbState = { ...state, availability: { ...state.availability, [doctorId]: week } };
+  next = notifyReception(next, "Doctor availability updated", `${doctorById(doctorId).name} changed their weekly schedule.`);
+  commit(next);
+  return { ok: true };
+}
+
+export function addDayOff(doctorId: string, date: string, reason: string): AvailabilityResult {
+  syncFromStorage();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: false, error: "Pick a date." };
+  if (date < CLINIC_TODAY) return { ok: false, error: "That date has already passed." };
+  if (state.daysOff.some((d) => d.doctorId === doctorId && d.date === date)) return { ok: false, error: "That day is already marked as off." };
+  const off = [...state.daysOff, { id: state.nextDayOffId, doctorId, date, reason: reason.trim() }];
+  const conflicts = conflictingAppointments(state.appointments, doctorId, state.availability[doctorId], off);
+  if (conflicts.length) {
+    return {
+      ok: false,
+      error: `${conflicts.length} patient${conflicts.length > 1 ? "s are" : " is"} booked that day. Move or cancel ${conflicts.length > 1 ? "those bookings" : "that booking"} first, then mark the day off.`,
+      conflicts,
+    };
+  }
+  let next: DbState = { ...state, daysOff: off, nextDayOffId: state.nextDayOffId + 1 };
+  next = notifyReception(next, "Doctor day off added", `${doctorById(doctorId).name} will be unavailable on ${fmtLong(date)}${reason.trim() ? ` (${reason.trim()})` : ""}.`);
+  commit(next);
+  return { ok: true };
+}
+
+export function removeDayOff(id: number) {
+  syncFromStorage();
+  const d = state.daysOff.find((x) => x.id === id);
+  if (!d) return;
+  let next: DbState = { ...state, daysOff: state.daysOff.filter((x) => x.id !== id) };
+  next = notifyReception(next, "Doctor day off removed", `${doctorById(d.doctorId).name} is available again on ${fmtLong(d.date)}.`);
+  commit(next);
 }
 
 // ---------- notifications ----------

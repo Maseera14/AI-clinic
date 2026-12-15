@@ -3,8 +3,8 @@ import { CalendarCheck, Clock, Loader2, ShieldCheck, Sparkles } from "lucide-rea
 import { CLINIC_CITY, CLINIC_NAME, CLINIC_TODAY } from "../config";
 import { DOCTORS, USERS } from "../data/seed";
 import { fmtMedium } from "../lib/dates";
-import { workingDaysLabel } from "../lib/schedule";
-import { login } from "../lib/store";
+import { availabilitySummary } from "../lib/schedule";
+import { login, useDb } from "../lib/store";
 import { DoctorDot, Logo } from "./ui";
 
 function shortName(u: (typeof USERS)[number]): string {
@@ -14,6 +14,7 @@ function shortName(u: (typeof USERS)[number]): string {
 }
 
 export function Login() {
+  useDb();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -73,7 +74,7 @@ export function Login() {
                 <div>
                   <strong>{d.name}</strong>
                   <span>
-                    {d.speciality} · {workingDaysLabel(d.id)} · {d.startTime}–{d.endTime}
+                    {d.speciality} · {availabilitySummary(d.id)}
                   </span>
                 </div>
               </div>

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Bell, BellRing, CalendarCheck, CalendarClock, CalendarX2, CheckCheck, Clock, Trash2, X } from "lucide-react";
+import { Bell, BellRing, CalendarCheck, CalendarClock, CalendarDays, CalendarX2, CheckCheck, Clock, Trash2, X } from "lucide-react";
 import { CLINIC_TODAY } from "../config";
 import { fmtShort, fmtTimeStamp } from "../lib/dates";
 import {
@@ -17,6 +17,7 @@ const kindIcon: Record<NotificationKind, JSX.Element> = {
   RESCHEDULED: <CalendarClock size={18} />,
   CANCELLED: <CalendarX2 size={18} />,
   REMINDER: <Clock size={18} />,
+  AVAILABILITY: <CalendarDays size={18} />,
 };
 
 export function NotificationBell({ user }: { user: User }) {

@@ -2,7 +2,7 @@
 // Design rule from the brief: the "AI" part only *understands* the request. Every availability check,
 // double-booking guard and write goes through schedule.ts / store.ts. Nothing is changed before Confirm.
 import { CLINIC_TODAY, EMERGENCY_NUMBER } from "../config";
-import { DOCTORS, doctorById, userById } from "../data/seed";
+import { DOCTORS, allPatients, doctorById, userById } from "../data/seed";
 import type {
   Appointment,
   ChatContext,
@@ -11,14 +11,16 @@ import type {
   ProposalType,
   SlotOption,
 } from "../types";
-import { fmtLong, fmtStartLong, joinStart, splitStart, timeToMinutes } from "./dates";
+import { fmtLong, fmtStartLong, joinStart, splitStart } from "./dates";
 import { parseMessage, resolveTime, type Parsed, type RawTime } from "./nlu";
 import {
   freeSlots,
   nearestSlots,
   nextWorkingDates,
   validateSlot,
-  workingDaysLabel,
+  availabilitySummary,
+  doctorWindow,
+  slotTimes,
   type SlotCheck,
 } from "./schedule";
 import {
@@ -55,11 +57,6 @@ function say(text: string, extra: Partial<ChatMessage> = {}): ChatMessage {
 
 export function userMessage(text: string): ChatMessage {
   return { id: uid("u"), role: "user", text, ts: Date.now() };
-}
-
-function docWindow(doctorId: string) {
-  const d = doctorById(doctorId);
-  return { start: timeToMinutes(d.startTime), end: timeToMinutes(d.endTime) };
 }
 
 function myAppointments(patientId: string): Appointment[] {
@@ -136,35 +133,45 @@ function proposalMessage(p: Proposal): ChatMessage {
 
 // ---------- explaining why a slot does not work, with real alternatives ----------
 
-function alternativesFor(check: Exclude<SlotCheck, { ok: true }>, doctorId: string, date: string, time: string): SlotOption[] {
+function alternativesFor(
+  check: Exclude<SlotCheck, { ok: true }>,
+  doctorId: string,
+  date: string,
+  time: string,
+  patientId: string,
+): SlotOption[] {
   const appts = getDb().appointments;
   switch (check.code) {
     case "CLOSED_DAY": {
       const next = nextWorkingDates(doctorId, date, 1, false)[0];
-      return next ? nearestSlots(appts, doctorId, next, time, { count: 4, perDate: 4, horizonDays: 0 }) : [];
+      return next ? nearestSlots(appts, doctorId, next, time, { count: 4, perDate: 4, horizonDays: 0, patientId }) : [];
     }
     case "DOCTOR_OFF": {
       const days = nextWorkingDates(doctorId, date, 3, false);
-      return days.flatMap((d) => nearestSlots(appts, doctorId, d, time, { count: 1, perDate: 1, horizonDays: 0 }));
+      return days.flatMap((d) => nearestSlots(appts, doctorId, d, time, { count: 1, perDate: 1, horizonDays: 0, patientId }));
     }
     default:
-      return nearestSlots(appts, doctorId, date, time, { count: 4, perDate: 2 });
+      return nearestSlots(appts, doctorId, date, time, { count: 4, perDate: 2, patientId });
   }
 }
 
 function rejection(
   check: Exclude<SlotCheck, { ok: true }>,
+  patientId: string,
   doctorId: string,
   date: string,
   time: string,
   ctxBase: ChatContext,
 ): TurnResult {
   const doc = doctorById(doctorId);
-  const options = alternativesFor(check, doctorId, date, time);
+  const options = alternativesFor(check, doctorId, date, time, patientId);
   let lead: string;
   switch (check.code) {
     case "TAKEN":
       lead = `Sorry, that slot is already booked: ${doc.name} on ${fmtLong(date)} at ${time}. I have not booked anything.`;
+      break;
+    case "PATIENT_CLASH":
+      lead = `You already have another appointment on ${fmtLong(date)} at ${time}, and one person can't hold two appointments at the same time. I have not booked anything.`;
       break;
     case "CLOSED_DAY": {
       const next = nextWorkingDates(doctorId, date, 1, false)[0];
@@ -180,7 +187,7 @@ function rejection(
   const tail = options.length
     ? check.code === "DOCTOR_OFF"
       ? ""
-      : check.code === "TAKEN"
+      : check.code === "TAKEN" || check.code === "PATIENT_CLASH"
         ? "\nThe nearest free slots are:"
         : "\nThese slots are free:"
     : `\nI could not find a free slot for ${doc.short} in the next three weeks.`;
@@ -195,11 +202,11 @@ function rejection(
   };
 }
 
-function nextFreeOptions(doctorId: string): SlotOption[] {
+function nextFreeOptions(doctorId: string, patientId: string): SlotOption[] {
   const appts = getDb().appointments;
   const out: SlotOption[] = [];
   for (const d of nextWorkingDates(doctorId, CLINIC_TODAY, 14)) {
-    const slots = freeSlots(appts, doctorId, d);
+    const slots = freeSlots(appts, doctorId, d, undefined, patientId);
     slots.slice(0, 2).forEach((t) => out.push({ doctorId, start: joinStart(d, t) }));
     if (out.length >= 6) break;
   }
@@ -237,8 +244,8 @@ export async function runAssistant(patientId: string, text: string, progress: Pr
   }
 
   // 2. Privacy: only the logged-in patient's own data, whatever the message says.
-  const otherName = ["bilal", "usama", "rabia", "hira"].find(
-    (n) => n !== patientId && new RegExp(`\\b${n}\\b`).test(parsed.norm),
+  const otherName = allPatients().filter((u) => u.id !== patientId).map((u) => u.name.split(" ")[0].toLowerCase()).find(
+    (n) => n.length > 2 && new RegExp(`\\b${n}\\b`).test(parsed.norm),
   );
   const nosyAboutOther = otherName && /(appointment|booked|booking|schedule|when|kab|details|patient|record|phone|number)/.test(parsed.norm);
   if (parsed.privacy || nosyAboutOther) {
@@ -373,7 +380,7 @@ export async function runAssistant(patientId: string, text: string, progress: Pr
 }
 
 function resolveForDoctor(raw: RawTime, doctorId?: string): string {
-  return resolveTime(raw, doctorId ? docWindow(doctorId) : undefined);
+  return resolveTime(raw, doctorId ? doctorWindow(doctorId) : undefined);
 }
 
 function greeting(patientId: string, help: boolean): TurnResult {
@@ -444,14 +451,14 @@ async function proposeForIntent(
   s: Slots,
   progress: Progress,
 ): Promise<TurnResult> {
-  if (intent === "BOOK") return planBook(s, progress);
+  if (intent === "BOOK") return planBook(patientId, s, progress);
   return planChange(patientId, intent, s, progress);
 }
 
 function askDoctor(s: Slots): TurnResult {
   return {
     messages: [
-      say("Which doctor would you like to see?\n" + DOCTORS.map((d) => `• ${d.name}: ${d.speciality}, ${workingDaysLabel(d.id)} ${d.startTime}–${d.endTime}`).join("\n"), {
+      say("Which doctor would you like to see?\n" + DOCTORS.map((d) => `• ${d.name}: ${d.speciality}, ${availabilitySummary(d.id)}`).join("\n"), {
         chips: DOCTORS.map((d) => `${d.short} (${d.speciality.split(" (")[0]})`),
       }),
     ],
@@ -464,7 +471,7 @@ function askDoctor(s: Slots): TurnResult {
   };
 }
 
-async function planBook(s: Slots, progress: Progress): Promise<TurnResult> {
+async function planBook(patientId: string, s: Slots, progress: Progress): Promise<TurnResult> {
   if (!s.doctorId) return askDoctor(s);
   const doc = doctorById(s.doctorId);
   const time = s.time ?? (s.rawTime ? resolveForDoctor(s.rawTime, s.doctorId) : undefined);
@@ -472,11 +479,11 @@ async function planBook(s: Slots, progress: Progress): Promise<TurnResult> {
 
   if (!s.date) {
     await step(progress, `Looking up ${doc.short}'s next free slots…`);
-    const options = nextFreeOptions(doc.id);
+    const options = nextFreeOptions(doc.id, patientId);
     return {
       messages: [
         say(
-          `${doc.name} (${doc.speciality}) sees patients ${workingDaysLabel(doc.id)}, ${doc.startTime}–${doc.endTime}. These are the next free slots. Tap one, or tell me the day and time you prefer.`,
+          `${doc.name} (${doc.speciality}) sees patients ${availabilitySummary(doc.id)}. These are the next free slots. Tap one, or tell me the day and time you prefer.`,
           { options },
         ),
       ],
@@ -487,14 +494,15 @@ async function planBook(s: Slots, progress: Progress): Promise<TurnResult> {
   await step(progress, `Checking ${doc.short}'s availability on ${fmtLong(s.date)}…`);
 
   if (!time) {
-    const check = validateSlot(getDb().appointments, doc.id, s.date, doc.startTime);
+    const probe = slotTimes(doc.id, s.date)[0] ?? "09:00";
+    const check = validateSlot(getDb().appointments, doc.id, s.date, probe, undefined, patientId);
     // a day-level problem (closed, doctor off, past) is explained the same way as for a full request
     if (!check.ok && (check.code === "CLOSED_DAY" || check.code === "DOCTOR_OFF")) {
-      return rejection(check, doc.id, s.date, doc.startTime, base);
+      return rejection(check, patientId, doc.id, s.date, probe, base);
     }
-    const free = freeSlots(getDb().appointments, doc.id, s.date);
+    const free = freeSlots(getDb().appointments, doc.id, s.date, undefined, patientId);
     if (!free.length) {
-      const options = nearestSlots(getDb().appointments, doc.id, s.date, doc.startTime, { count: 4, perDate: 2 });
+      const options = nearestSlots(getDb().appointments, doc.id, s.date, probe, { count: 4, perDate: 2, patientId });
       return {
         messages: [
           say(`${doc.name} has no free slots on ${fmtLong(s.date)}. The nearest free slots are:`, { tone: "warning", options }),
@@ -509,8 +517,8 @@ async function planBook(s: Slots, progress: Progress): Promise<TurnResult> {
     };
   }
 
-  const check = validateSlot(getDb().appointments, doc.id, s.date, time);
-  if (!check.ok) return rejection(check, doc.id, s.date, time, base);
+  const check = validateSlot(getDb().appointments, doc.id, s.date, time, undefined, patientId);
+  if (!check.ok) return rejection(check, patientId, doc.id, s.date, time, base);
   const p = makeProposal("BOOK", doc.id, {
     newStart: joinStart(s.date, time),
     reason: defaultReason[doc.id],
@@ -601,7 +609,7 @@ async function planChange(
 
   if (!s.date && !wantTime) {
     await step(progress, `Checking ${doc.short}'s next free slots…`);
-    const options = nextFreeOptions(doc.id);
+    const options = nextFreeOptions(doc.id, patientId);
     return {
       messages: [
         say(
@@ -622,8 +630,8 @@ async function planChange(
       context: { ...base, awaiting: "date" },
     };
   }
-  const check = validateSlot(getDb().appointments, doc.id, newDate, newTime, appt.id);
-  if (!check.ok) return rejection(check, doc.id, newDate, newTime, base);
+  const check = validateSlot(getDb().appointments, doc.id, newDate, newTime, appt.id, patientId);
+  if (!check.ok) return rejection(check, patientId, doc.id, newDate, newTime, base);
   const p = makeProposal("RESCHEDULE", doc.id, {
     appointmentId: appt.id,
     oldStart: appt.start,
@@ -645,8 +653,8 @@ export async function confirmProposal(patientId: string, proposalId: string, pro
   const doc = doctorById(p.doctorId);
   const fail = (error: string): TurnResult => {
     setProposalStatus(patientId, p.id, "failed");
-    const { date, time } = splitStart(p.newStart ?? p.oldStart ?? joinStart(CLINIC_TODAY, doc.startTime));
-    const options = p.type === "CANCEL" ? [] : nearestSlots(getDb().appointments, doc.id, date, time, { count: 4, perDate: 2 });
+    const { date, time } = splitStart(p.newStart ?? p.oldStart ?? joinStart(CLINIC_TODAY, "09:00"));
+    const options = p.type === "CANCEL" ? [] : nearestSlots(getDb().appointments, doc.id, date, time, { count: 4, perDate: 2, patientId });
     return {
       messages: [
         say(`I couldn't save that: ${error} Nothing was changed.${options.length ? "\nThe nearest free slots are:" : ""}`, {
