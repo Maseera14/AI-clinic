@@ -2433,3 +2433,12 @@ code {
     font-size: 23px;
   }
 }
+
+/* one theme colour everywhere */
+.stat.tone-teal,
+.stat.tone-blue,
+.stat.tone-rose,
+.stat.tone-amber {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
