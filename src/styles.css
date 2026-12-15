@@ -2223,3 +2223,227 @@ code {
     display: none;
   }
 }
+
+/* ---------- role colours ---------- */
+.app {
+  --accent: #0f766e;
+  --accent-dark: #0c3f3b;
+  --accent-soft: #e3f2ef;
+  --accent-line: #bfe0da;
+  --page: #eaf3f1;
+}
+.app.role-reception {
+  --accent: #3b4fb8;
+  --accent-dark: #25327a;
+  --accent-soft: #e8ebf9;
+  --accent-line: #c5ccee;
+  --page: #eceef8;
+}
+.app.role-doctor {
+  --accent: #7b3fa0;
+  --accent-dark: #4b2166;
+  --accent-soft: #f1e8f6;
+  --accent-line: #dcc6ea;
+  --page: #f3eef7;
+}
+.app {
+  background: var(--page);
+}
+.app .header {
+  border-top: 4px solid var(--accent);
+}
+.app .btn-primary {
+  background: var(--accent);
+}
+.app .btn-primary:hover:not(:disabled) {
+  background: var(--accent-dark);
+}
+.app .avatar,
+.app .logo {
+  background: var(--accent);
+}
+.app .card {
+  border-color: var(--accent-line);
+  border-top: 3px solid var(--accent);
+}
+.app .card-head h2 svg,
+.app .count-pill {
+  color: var(--accent);
+}
+.app .count-pill {
+  background: var(--accent-soft);
+}
+.app .date-chip {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent-dark);
+}
+
+/* banners */
+.page-head,
+.welcome-band {
+  background: var(--accent-dark);
+  color: #fff;
+  border-radius: var(--radius);
+  padding: 20px 24px;
+  margin-bottom: 20px;
+  border-left: 6px solid var(--accent);
+}
+.page-head .muted,
+.welcome-band p {
+  color: rgba(255, 255, 255, 0.78);
+}
+.page-head h1,
+.welcome-band h1 {
+  font-family: var(--serif);
+  font-weight: 600;
+  font-size: 28px;
+  letter-spacing: -0.01em;
+}
+.page-head .btn-danger {
+  background: #fff;
+  color: #9f1239;
+  border-color: #fff;
+}
+.welcome-band {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.next-visit {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  padding: 10px 16px;
+}
+.next-visit span {
+  display: block;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  opacity: 0.75;
+}
+.next-visit strong {
+  font-size: 15px;
+}
+
+/* stats */
+.stat {
+  border: 0;
+  border-left: 5px solid currentColor;
+}
+.stat .stat-value {
+  color: var(--ink);
+}
+.stat.tone-teal {
+  background: #e3f4f0;
+  color: #0f766e;
+}
+.stat.tone-blue {
+  background: #e6effd;
+  color: #2563eb;
+}
+.stat.tone-rose {
+  background: #fde9ec;
+  color: #dc2646;
+}
+.stat.tone-amber {
+  background: #fdf0d9;
+  color: #c2710c;
+}
+.stat.tone-teal .stat-icon,
+.stat.tone-blue .stat-icon,
+.stat.tone-rose .stat-icon,
+.stat.tone-amber .stat-icon {
+  background: #fff;
+}
+.stat .stat-label {
+  color: var(--ink-2);
+}
+
+/* tables, filters, tabs */
+.app .table th {
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+.app .table tbody tr:hover td {
+  background: var(--accent-soft);
+}
+.app .seg {
+  background: var(--accent-soft);
+}
+.app .seg button.active {
+  background: var(--accent);
+  color: #fff;
+}
+.app .link-btn {
+  color: var(--accent);
+}
+
+/* chat */
+.app .chat-head {
+  background: var(--accent-soft);
+  border-bottom-color: var(--accent-line);
+}
+.app .bot-avatar {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+.app .chat-body {
+  background: #f8fbfa;
+}
+.app .msg.user .bubble {
+  background: var(--accent);
+}
+.app .chip {
+  border-color: var(--accent-line);
+  color: var(--accent-dark);
+  background: #fff;
+}
+.app .chip:hover:not(:disabled) {
+  background: var(--accent-soft);
+}
+
+/* appointments and schedule */
+.app .appt-item {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+}
+.app .appt-item.cancelled {
+  background: #f4f4f5;
+}
+.app .appt-time strong {
+  color: var(--accent-dark);
+}
+.app .slot-row.booked {
+  background: #fff7e6;
+  border-color: #f2d9a6;
+}
+.app .slot-row.free {
+  background: #effaf3;
+  border-color: #b8e2c6;
+}
+.app .slot-row.off {
+  background: #eceff3;
+}
+.app .day-col-head {
+  background: var(--accent-soft);
+}
+.app .activity li {
+  border-bottom-color: var(--accent-line);
+}
+@media (max-width: 700px) {
+  .page-head,
+  .welcome-band {
+    padding: 16px;
+  }
+  .page-head h1,
+  .welcome-band h1 {
+    font-size: 23px;
+  }
+}

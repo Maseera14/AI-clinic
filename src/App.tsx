@@ -116,7 +116,7 @@ export default function App() {
         <Login onLogin={setUser} />
       ) : (
         <FeedProvider key={user.id} user={user}>
-          <div className="app">
+          <div className={`app role-${user.role.toLowerCase()}`}>
             <Header user={user} onLogout={logout} />
             <main className="main">
               {user.role === "PATIENT" && <PatientView user={user} />}
