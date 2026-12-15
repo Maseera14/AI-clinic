@@ -9,9 +9,9 @@
 ## Stack
 
 - **Frontend (this repo):** React 18 + TypeScript + Vite, plain CSS, `lucide-react` icons. Deployed on Vercel.
-- **Backend and database:** a separate service deployed on Railway. This repo contains no server code and no
-  clinic data. Doctors, working hours, the clinic date, appointments, change history and chat conversations all
-  come from the API at runtime.
+- **Backend and database:** the API is in the `backend` folder and is deployed on Railway. Clinic data stays in
+  Supabase, not in this repo. Doctors, working hours, the clinic date, appointments, change history and chat
+  conversations all come from the API at runtime.
 - The chat assistant runs on the backend. The frontend streams its progress messages ("Checking Dr. Nadia's
   availability…") and shows the confirmation card it returns. Nothing changes until the patient presses Confirm.
 
